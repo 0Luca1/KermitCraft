@@ -2,7 +2,7 @@
     "layers": {
         "humanoid": [
             {
-                "texture": "armor:chain"
+                "texture": "armor:chainmail"
             }
         ]
     }
