@@ -1,0 +1,6 @@
+# What a Mac leaves behind — never part of the pack.
+.DS_Store
+._*
+__MACOSX/
+# What tools/release.sh builds.
+project.zip

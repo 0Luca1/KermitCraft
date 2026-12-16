@@ -1,30 +1,45 @@
-name: Auto Release ZIP
+name: Pack release
+
+# One release per commit that changes the pack, each under a tag of its own
+# (pack-YYYYMMDD-<7 hex>); no asset of an existing release is ever replaced, and the
+# old release with the tag "latest" is left as it is. tools/release.sh does the work.
+#
+# It runs for a push to main that changes the pack itself — assets/, pack.mcmeta,
+# pack.png — and by hand (Actions → Pack release → Run workflow, on main), which makes
+# the release for main's newest commit if it has none.
 
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'assets/**'
+      - 'pack.mcmeta'
+      - 'pack.png'
   workflow_dispatch:
 
-permissions:
-  contents: write
+# The workflow's token can do nothing unless a job says so.
+permissions: {}
+
+concurrency:
+  group: pack-release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write        # to create the release and its tag; nothing else
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Create zip
-        id: pack
+      # No action from anyone else: the commit is fetched with git itself (the
+      # repository is public, so that needs no token).
+      - name: Check out the commit
         run: |
-          zip -r project.zip . -x '.git*'
-          echo "sha1=$(sha1sum project.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          git init --quiet .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
+          git checkout --quiet FETCH_HEAD
 
-      - name: Create / update release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Latest
-          files: project.zip
-          body: |
-            resource-pack-sha1=${{ steps.pack.outputs.sha1 }}
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release.sh
