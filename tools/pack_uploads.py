@@ -1,0 +1,765 @@
+#!/usr/bin/env python3
+"""tools/pack_uploads.py — friends' textures from the website into the pack.
+
+Run by the workflow .github/workflows/pack-uploads.yml, hourly and by hand, in three
+jobs that trust each other as little as they can:
+
+    fetch   holds the website's login (a Cloudflare service token) and nothing that can
+            write. It asks the site's export for the wanted set — every upload that is
+            not deleted — and for the files this repository does not hold yet.
+    check   holds nothing: no login, no token that can write. It reads what was fetched
+            as DATA — the list key by key, each PNG chunk by chunk and its picture data
+            unpacked in full — and makes the plan: what to add, replace, remove, refuse.
+    apply   holds the token that can write and reads no picture. It takes the plan,
+            judges every name in it again by its own rules and against the list the
+            fetch job judged — an addition must be an upload the list names, with those
+            bytes; a removal one it does not name —, writes the files, and the workflow
+            commits, pushes and releases.
+
+Nothing from the website is ever run, and nothing it sends decides a path by itself: a
+path is built here, from a folder and a name that passed this file's own patterns and
+lists. The website has the same rules; this file takes none of them on its word.
+
+Where an upload lands (folder = a namespace of the pack, typed in game as folder:name):
+
+    assets/<folder>/textures/item/u/<name>.png    the uploaded bytes, as the site stored them
+    assets/<folder>/models/item/u/<name>.json     made here: item/generated, one layer
+    assets/<folder>/items/<name>.json             made here: the item definition
+
+The u/ folders hold nothing made by hand. Only items/ is shared with hand-made files:
+there a name must be free, or be one this pipeline made.
+
+pipeline/uploads.json is this pipeline's own list — what it made (each path with its
+sha256, and the sha256 of the upload it came from) and what it refused (with a reason
+code). It adds, replaces and removes ONLY what that list names. The list never says
+who uploaded anything: the website does not send that.
+
+Standard library only. No image library: a PNG is read by the code below.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+
+# ---- the rules, this file's own ---------------------------------------------------------------
+
+FORMAT = 1
+FOLDER_RE = re.compile(r"[a-z][a-z0-9_]{1,15}")        # judged with fullmatch, always
+NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+# vanilla's two namespaces: a file there replaces something of the game's own, for everyone
+VANILLA = frozenset({"minecraft", "realms"})
+# Names Windows cannot hold — with any extension, and as a folder. Git for Windows refuses
+# to check out a path that has one as a part, and every hand commit to this repository is
+# made on a PC: one such path on main, and that clone no longer pulls.
+WINDOWS = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))})
+SET, KIND, ROLE = "items", "flat", "texture"
+
+MAX_UPLOADS = 300               # in the wanted set
+MAX_FILE = 64 * 1024            # one texture, as the site stores it
+MAX_LIST_CHARS = 100_000        # the wanted set as text
+MAX_CHANGES = 20                # uploads one run adds or replaces; the rest comes next hour
+MAX_REMOVALS = 5                # more than this AND more than half of what was made: a stop
+MAX_RUN_BYTES = 200_000         # textures carried by one run; the rest comes next hour
+# One job hands the next its result as job outputs, which arrive there as environment
+# variables. A variable has room for about 128 kB and a job's outputs for 1 MB (counted
+# as UTF-16), so large values travel in pieces of this many characters.
+CHUNK = 100_000
+FILES_CHUNKS = 3
+PLAN_CHUNKS = 4
+
+PIPELINE = "pipeline/uploads.json"
+SITE = "https://kermitcraft.org"
+# A run by hand with the workflow's input "more" carries this many uploads, and passes
+# the one brake there is (too_many_removals).
+MORE_CHANGES = 60
+
+# Why an upload is refused: a fixed list. The website has a sentence for each.
+CODES = frozenset({
+    "not-png",        # no PNG signature
+    "damaged",        # cut off, a wrong checksum, chunks out of order, data behind the end
+    "header",         # an impossible header
+    "interlaced",
+    "size",           # not square, or not 16, 32 or 64 pixels a side
+    "palette",
+    "transparency",
+    "extra-chunk",    # a chunk a texture does not need (the site stores none)
+    "data",           # the picture data is not exactly what the header says
+    "too-large",
+    "name-taken",     # the pack has that item already, made by hand
+})
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+SIDES = (16, 32, 64)
+DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+
+
+class Stop(Exception):
+    """The run must not go on: something is wrong that is nobody's single upload — the
+    list itself, this repository's own list, too many changes at once. The workflow
+    fails, and its ping says why."""
+
+
+class Refused(Exception):
+    """One upload is refused; the run goes on. `code` is one of CODES."""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(detail or code)
+        assert code in CODES, code
+        self.code = code
+
+
+def more(env: dict) -> bool:
+    """Was this run started by hand with "more" ticked? (Anything but the word GitHub
+    writes for a ticked box is a no.)"""
+    return env.get("ALLOW_MORE") == "true"
+
+
+def batch(env: dict) -> int:
+    """How many uploads one run adds or replaces. New uploads never stop a run: the site
+    has its own caps (ten a player a day, 300 in all), and what is beyond a run's batch
+    waits for the next hour, as bytes beyond MAX_RUN_BYTES do."""
+    return MORE_CHANGES if more(env) else MAX_CHANGES
+
+
+def too_many_removals(removals: int, made: int, env: dict) -> bool:
+    """The one brake: a run that would remove more than MAX_REMOVALS uploads AND more than
+    half of everything this pipeline made stops and says so. That is the list that comes
+    back empty — a site that lost its database, a wrong answer taken for the list —, not
+    a friend who cleared out a folder. After a look, a run by hand with "more" passes."""
+    return not more(env) and removals > MAX_REMOVALS and removals * 2 > made
+
+
+def is_format(value) -> bool:
+    return type(value) is int and value == FORMAT          # 1, not True and not 1.0
+
+
+def within(root: Path, rel: str) -> Path:
+    """root/rel — unless a link stands anywhere on the way, the last part included. A
+    link among the parents (assets/x -> ../.github) would carry a write or a delete out of
+    the three paths; nothing is read, written or removed through one."""
+    path = root
+    for part in rel.split("/"):
+        path = path / part
+        if path.is_symlink():
+            raise Stop(f"{rel}: a link stands in the way, at {path.relative_to(root)} - this wants a look")
+    return path
+
+
+def key_of(entry: dict) -> tuple[str, str, str]:
+    return entry["folder"], entry["set"], entry["name"]
+
+
+def label(key) -> str:
+    return f"{key[0]}:{key[2]}"
+
+
+def judge_names(folder, set_name, name, kind="flat") -> None:
+    """A folder, set, name and kind as this file takes them — or Stop. Each a str, each
+    judged whole (fullmatch: "$" would let a line feed behind the value by)."""
+    if not isinstance(folder, str) or not FOLDER_RE.fullmatch(folder) or folder in VANILLA or folder in WINDOWS:
+        raise Stop(f"a folder this pipeline does not take: {str(folder)[:40]!r}")
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name) or name in WINDOWS:
+        raise Stop(f"a name this pipeline does not take: {str(name)[:40]!r}")
+    if set_name != SET or kind != KIND:
+        raise Stop(f"a set or kind this pipeline does not know: {str(set_name)[:20]!r}, {str(kind)[:20]!r}")
+
+
+def paths_of(folder: str, name: str) -> dict[str, str]:
+    """The three paths of one upload — built here, from names that were judged."""
+    judge_names(folder, SET, name)
+    return {"texture": f"assets/{folder}/textures/item/u/{name}.png",
+            "model": f"assets/{folder}/models/item/u/{name}.json",
+            "item": f"assets/{folder}/items/{name}.json"}
+
+
+def model_json(folder: str, name: str) -> bytes:
+    return (json.dumps({"parent": "minecraft:item/generated", "textures": {"layer0": f"{folder}:item/u/{name}"}},
+                       indent=2) + "\n").encode()
+
+
+def item_json(folder: str, name: str) -> bytes:
+    return (json.dumps({"model": {"type": "minecraft:model", "model": f"{folder}:item/u/{name}"}},
+                       indent=2) + "\n").encode()
+
+
+def exact_keys(value, keys: set, what: str) -> dict:
+    if not isinstance(value, dict) or set(value) != keys:
+        raise Stop(f"{what} does not have exactly the keys {sorted(keys)}")
+    return value
+
+
+def whole_number(value, low: int, high: int, what: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+        raise Stop(f"{what} is not a whole number from {low} to {high}")
+    return value
+
+
+# ---- the wanted set ---------------------------------------------------------------------------
+
+def parse_wanted(text: str) -> list[dict]:
+    """The website's list, judged key by key. Anything unexpected is the site's fault, not
+    an uploader's: Stop."""
+    if not isinstance(text, str) or len(text) > MAX_LIST_CHARS:
+        raise Stop("the wanted set is larger than this pipeline reads")
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as e:
+        raise Stop("the wanted set is not JSON") from e
+    exact_keys(data, {"format", "uploads"}, "the wanted set")
+    if not is_format(data["format"]):
+        raise Stop("the wanted set has a format this pipeline does not know")
+    uploads = data["uploads"]
+    if not isinstance(uploads, list) or len(uploads) > MAX_UPLOADS:
+        raise Stop(f"the wanted set is no list of at most {MAX_UPLOADS} uploads")
+    seen, out = set(), []
+    for entry in uploads:
+        exact_keys(entry, {"folder", "set", "name", "kind", "files"}, "an upload of the wanted set")
+        judge_names(entry["folder"], entry["set"], entry["name"], entry["kind"])
+        files = entry["files"]
+        if not isinstance(files, list) or len(files) != 1:
+            raise Stop(f"{label(key_of(entry))}: not exactly one file")
+        f = exact_keys(files[0], {"role", "sha256", "size"}, f"the file of {label(key_of(entry))}")
+        if f["role"] != ROLE or not isinstance(f["sha256"], str) or not SHA256_RE.fullmatch(f["sha256"]):
+            raise Stop(f"{label(key_of(entry))}: a file that is no texture by its sha256")
+        whole_number(f["size"], 1, MAX_FILE, f"the size of {label(key_of(entry))}")
+        if key_of(entry) in seen:
+            raise Stop(f"{label(key_of(entry))} comes twice in the wanted set")
+        seen.add(key_of(entry))
+        out.append({"folder": entry["folder"], "set": entry["set"], "name": entry["name"], "kind": entry["kind"],
+                    "sha256": f["sha256"], "size": f["size"]})
+    return sorted(out, key=key_of)
+
+
+def wanted_text(wanted: list[dict]) -> str:
+    """The judged list again as text, for the next job: compact, one line, ASCII."""
+    return json.dumps({"format": FORMAT, "uploads": [
+        {"folder": w["folder"], "set": w["set"], "name": w["name"], "kind": w["kind"],
+         "files": [{"role": ROLE, "sha256": w["sha256"], "size": w["size"]}]} for w in wanted]},
+        separators=(",", ":"), ensure_ascii=True)
+
+
+# ---- this repository's own list ---------------------------------------------------------------
+
+def empty_pipeline() -> dict:
+    return {"format": FORMAT, "made": [], "refused": []}
+
+
+def load_pipeline(root: Path) -> dict:
+    """pipeline/uploads.json, judged like anything else that is read — it is this
+    pipeline's own file, but a hand commit could have touched it."""
+    path = within(root, PIPELINE)
+    if not path.exists():
+        return empty_pipeline()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as e:
+        raise Stop(f"{PIPELINE} cannot be read") from e
+    exact_keys(data, {"format", "made", "refused"}, PIPELINE)
+    if not is_format(data["format"]) or not isinstance(data["made"], list) or not isinstance(data["refused"], list):
+        raise Stop(f"{PIPELINE} is not of format {FORMAT}")
+    seen = set()
+    for m in data["made"]:
+        exact_keys(m, {"folder", "set", "name", "kind", "source", "paths"}, f"an entry of {PIPELINE}")
+        judge_names(m["folder"], m["set"], m["name"], m["kind"])
+        expect = paths_of(m["folder"], m["name"])
+        source = exact_keys(m["source"], {ROLE}, f"the source of {label(key_of(m))}")
+        paths = m["paths"]
+        if not isinstance(paths, dict) or set(paths) != set(expect.values()):
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} does not name exactly its three paths")
+        for digest in (source[ROLE], *paths.values()):
+            if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+                raise Stop(f"{PIPELINE}: {label(key_of(m))} has something that is no sha256")
+        if key_of(m) in seen:
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} comes twice")
+        seen.add(key_of(m))
+    for r in data["refused"]:
+        exact_keys(r, {"folder", "set", "name", "files", "code", "at"}, f"a refusal of {PIPELINE}")
+        judge_names(r["folder"], r["set"], r["name"])
+        if (r["code"] not in CODES or not isinstance(r["files"], list) or len(r["files"]) != 1
+                or not isinstance(r["files"][0], str) or not SHA256_RE.fullmatch(r["files"][0])
+                or not isinstance(r["at"], str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", r["at"])):
+            raise Stop(f"{PIPELINE}: the refusal of {label(key_of(r))} is not of its form")
+    return data
+
+
+def pipeline_text(data: dict) -> str:
+    data = {"format": FORMAT,
+            "made": sorted(data["made"], key=key_of),
+            "refused": sorted(data["refused"], key=lambda r: (key_of(r), r["files"]))}
+    return json.dumps(data, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
+
+
+def sha256_file(root: Path, rel: str) -> str | None:
+    try:
+        return hashlib.sha256(within(root, rel).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def drift(root: Path, pipeline: dict) -> list[str]:
+    """Paths this pipeline made that are no longer what it made — changed or removed by
+    hand. The run stops then: it replaces and removes only what it knows."""
+    out = []
+    for m in pipeline["made"]:
+        for path, digest in sorted(m["paths"].items()):
+            if sha256_file(root, path) != digest:
+                out.append(path)
+    return out
+
+
+# ---- a PNG, read in full ----------------------------------------------------------------------
+
+def check_png(data: bytes) -> dict:
+    """Is this a texture? Its container walked — and, unlike on the website, its picture
+    data unpacked: exactly as many bytes as the header says, a stream that ends where
+    the data ends, every row's filter byte one of PNG's five. Refused with a code
+    otherwise. The limit on the unpacked size is set BEFORE anything is unpacked: a small
+    file that unpacks to gigabytes is stopped at one byte more than the header allows."""
+    if len(data) > MAX_FILE:
+        raise Refused("too-large")
+    if not data.startswith(PNG_SIGNATURE):
+        raise Refused("not-png")
+    at, facts, palette, seen_trns, idat, parts = len(PNG_SIGNATURE), None, None, False, "none", []
+    while True:
+        if at + 12 > len(data):
+            raise Refused("damaged", "cut off")
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        end = at + 12 + length
+        if end > len(data) or not all(65 <= b <= 90 or 97 <= b <= 122 for b in kind):
+            raise Refused("damaged", "a chunk that does not fit")
+        body = data[at + 8:at + 8 + length]
+        if zlib.crc32(kind + body) != struct.unpack(">I", data[end - 4:end])[0]:
+            raise Refused("damaged", "a wrong checksum")
+        at = end
+        if facts is None:
+            if kind != b"IHDR" or length != 13:
+                raise Refused("damaged", "no header first")
+            width, height, depth, colour, compression, filtering, interlace = struct.unpack(">IIBBBBB", body)
+            if colour not in DEPTHS or depth not in DEPTHS[colour] or compression or filtering:
+                raise Refused("header")
+            if interlace:
+                raise Refused("interlaced")
+            if width != height or width not in SIDES:
+                raise Refused("size", f"{width}x{height}")
+            facts = {"side": width, "depth": depth, "colour": colour}
+            continue
+        if kind != b"IDAT" and idat == "open":
+            idat = "closed"
+        if kind == b"PLTE":
+            if palette is not None or idat != "none" or seen_trns:
+                raise Refused("damaged", "the palette out of place")
+            if facts["colour"] in (0, 4) or length % 3 or not 1 <= length // 3 <= 256 \
+                    or (facts["colour"] == 3 and length // 3 > 2 ** facts["depth"]):
+                raise Refused("palette")
+            palette = length // 3
+        elif kind == b"tRNS":
+            if seen_trns or idat != "none":
+                raise Refused("damaged", "tRNS out of place")
+            colour = facts["colour"]
+            if colour in (4, 6) or (colour == 3 and (palette is None or not 1 <= length <= palette)) \
+                    or (colour == 0 and length != 2) or (colour == 2 and length != 6):
+                raise Refused("transparency")
+            seen_trns = True
+        elif kind == b"IDAT":
+            if idat == "closed":
+                raise Refused("damaged", "the picture data in two runs")
+            if facts["colour"] == 3 and palette is None:
+                raise Refused("palette")
+            idat = "open"
+            parts.append(body)
+        elif kind == b"IEND":
+            if length or at != len(data):
+                raise Refused("damaged", "something in or behind the last chunk")
+            break
+        else:
+            # The site stores five kinds of chunk and no other: anything else did not come
+            # from there as it should have.
+            raise Refused("extra-chunk", kind.decode("ascii"))
+    if not parts:
+        raise Refused("data", "no picture data")
+    row = (facts["side"] * CHANNELS[facts["colour"]] * facts["depth"] + 7) // 8 + 1
+    expected = facts["side"] * row
+    unpacker = zlib.decompressobj()
+    try:
+        raw = unpacker.decompress(b"".join(parts), expected + 1)        # never more than one byte too many
+    except zlib.error as e:
+        raise Refused("data", "not a zlib stream") from e
+    if len(raw) != expected:
+        raise Refused("data", f"{len(raw)} bytes unpacked where the header says {expected}")
+    if not unpacker.eof or unpacker.unused_data or unpacker.unconsumed_tail:
+        raise Refused("data", "the stream does not end where the data ends")
+    if any(raw[i] > 4 for i in range(0, expected, row)):
+        raise Refused("data", "a row with a filter PNG does not have")
+    return facts
+
+
+# ---- fetch: the job that holds the website's login -------------------------------------------
+
+def curl(url: str, out: Path, max_bytes: int, headers: dict[str, str]) -> int:
+    """GET to a file; the status as a number, 0 for no answer. The headers — the login —
+    reach curl on its standard input, never on its command line."""
+    config = "".join(f'header = "{k}: {v}"\n' for k, v in headers.items())
+    done = subprocess.run(
+        ["curl", "--silent", "--max-time", "60", "--max-filesize", str(max_bytes), "--proto", "=https,http",
+         "--output", str(out), "--write-out", "%{http_code}", "--config", "-", "--", url],
+        input=config, capture_output=True, text=True, check=False)
+    # a transfer curl gave up on — too large, cut off, timed out — is no answer, whatever
+    # status line came before it
+    return int(done.stdout) if done.returncode == 0 and done.stdout.isdigit() else 0
+
+
+def fetch(root: Path, work: Path, env: dict) -> dict:
+    """The wanted set, and the files this repository does not hold yet — at most
+    MAX_RUN_BYTES of them; the rest next hour."""
+    base = env.get("EXPORT_BASE", SITE)
+    headers = {}
+    if base == SITE:                # the login goes to the website's own address and to no other
+        for var, header in (("CF_ACCESS_CLIENT_ID", "CF-Access-Client-Id"), ("CF_ACCESS_CLIENT_SECRET", "CF-Access-Client-Secret")):
+            value = env.get(var, "")
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
+                raise Stop(f"{var} is not set, or not of a secret's form")
+            headers[header] = value
+    work.mkdir(parents=True, exist_ok=True)
+    status = curl(f"{base}/export/pack/v1/wanted", work / "wanted.raw", MAX_LIST_CHARS, headers)
+    if status != 200:
+        raise Stop(f"the website's export did not answer with the list (HTTP {status or 'none'})")
+    try:
+        wanted = parse_wanted((work / "wanted.raw").read_text(encoding="utf-8"))
+    except UnicodeDecodeError as e:
+        raise Stop("the wanted set is not text") from e
+    pipeline = load_pipeline(root)
+    made = {key_of(m): m["source"][ROLE] for m in pipeline["made"]}
+    refused = {(key_of(r), r["files"][0]) for r in pipeline["refused"]}
+    need = [w for w in wanted if made.get(key_of(w)) != w["sha256"] and (key_of(w), w["sha256"]) not in refused]
+    files, carried, taken, later = {}, 0, 0, []
+    for w in need:
+        if taken >= batch(env):
+            later.append(label(key_of(w)))          # beyond this run's batch: next hour
+            continue
+        if w["sha256"] in files:
+            taken += 1
+            continue
+        if carried + w["size"] > MAX_RUN_BYTES:
+            later.append(label(key_of(w)))
+            continue
+        target = work / "file"
+        status = curl(f"{base}/export/pack/v1/file-{w['sha256']}", target, MAX_FILE, headers)
+        if status == 404:
+            later.append(label(key_of(w)))          # deleted or replaced since the list: next hour's list says
+            continue
+        if status != 200:
+            raise Stop(f"the website's export did not answer with a file it listed (HTTP {status or 'none'})")
+        data = target.read_bytes()
+        if hashlib.sha256(data).hexdigest() != w["sha256"] or len(data) != w["size"]:
+            raise Stop(f"{label(key_of(w))}: the bytes are not the ones the list names")
+        files[w["sha256"]] = data
+        carried += len(data)
+        taken += 1
+    note = f"{len(wanted)} wanted, {len(files)} fetched" + (f", {len(later)} left for the next run" if later else "")
+    return {"wanted": wanted, "files": files, "note": note}
+
+
+# ---- check: the job that holds nothing --------------------------------------------------------
+
+def make_plan(root: Path, base_commit: str, wanted: list[dict], files: dict[str, bytes], env: dict | None = None,
+              left: list | None = None) -> dict:
+    """What a run would do. Reads the fetched files in full; writes nothing.
+
+    What one run carries is bounded HERE, per upload: going through the list in its order,
+    an upload whose bytes are at hand is taken only while fewer than batch(env) are taken
+    and its bytes still fit under MAX_RUN_BYTES — each upload's bytes counted, also where
+    two uploads share them (the same picture under seven names is seven times its size in
+    the plan). What does not fit waits for the next run: no refusal, no stop, and the
+    loop goes on, so a small upload behind a large one still gets in. The names of those
+    that wait are appended to `left`."""
+    pipeline = load_pipeline(root)
+    changed_by_hand = drift(root, pipeline)
+    if changed_by_hand:
+        raise Stop("made by this pipeline and changed by hand since: " + ", ".join(changed_by_hand[:5]))
+    made = {key_of(m): m for m in pipeline["made"]}
+    refused = {(key_of(r), r["files"][0]) for r in pipeline["refused"]}
+    wanted_by_key = {key_of(w): w for w in wanted}
+    add, refuse, carried = [], [], 0
+    for w in wanted:
+        key = key_of(w)
+        if key in made and made[key]["source"][ROLE] == w["sha256"]:
+            continue                                            # in the pack as it is
+        if (key, w["sha256"]) in refused:
+            continue                                            # judged before; a new version has a new sha256
+        data = files.get(w["sha256"])
+        if data is None:
+            continue                                            # not fetched this run: next hour
+        if len(add) >= batch(env or {}) or carried + len(data) > MAX_RUN_BYTES:
+            if left is not None:
+                left.append(label(key))
+            continue                                            # beyond what this run carries: next hour
+        try:
+            if hashlib.sha256(data).hexdigest() != w["sha256"]:
+                raise Stop(f"{label(key)}: the bytes are not the ones the list names")
+            if key not in made:
+                for path in paths_of(key[0], key[2]).values():
+                    if within(root, path).exists():
+                        raise Refused("name-taken", path)
+            check_png(data)
+        except Refused as e:
+            refuse.append({"folder": key[0], "set": key[1], "name": key[2], "files": [w["sha256"]], "code": e.code})
+            continue
+        add.append({"folder": key[0], "set": key[1], "name": key[2], "kind": KIND, "sha256": w["sha256"],
+                    "b64": base64.b64encode(data).decode("ascii")})
+        carried += len(data)
+    remove = [{"folder": k[0], "set": k[1], "name": k[2]} for k in sorted(made) if k not in wanted_by_key]
+    # a refusal is kept while the site still wants exactly that file; after that it is forgotten
+    forget = [{"folder": r["folder"], "set": r["set"], "name": r["name"], "files": r["files"]}
+              for r in pipeline["refused"]
+              if wanted_by_key.get(key_of(r), {}).get("sha256") != r["files"][0]]
+    if too_many_removals(len(remove), len(made), env or {}):
+        raise Stop(f"{len(remove)} of the {len(made)} uploads this pipeline made are to be removed: this wants a look "
+                   "(then: Run workflow by hand, with 'more' ticked)")
+    return {"format": FORMAT, "base": base_commit, "add": add, "remove": remove, "refuse": refuse, "forget": forget}
+
+
+def plan_summary(plan: dict) -> str:
+    return (f"{len(plan['add'])} to add or replace, {len(plan['remove'])} to remove, "
+            f"{len(plan['refuse'])} refused, {len(plan['forget'])} refusals forgotten")
+
+
+# ---- apply: the job that can write, and reads no picture --------------------------------------
+
+def judge_plan(plan, root: Path, head: str, wanted: list[dict], env: dict | None = None) -> dict:
+    """The plan, taken on nobody's word: every key, every name, every number again — and
+    held against `wanted`, the list as the fetch job judged it. The check job is the one
+    that unpacks friends' bytes; if it ever went wrong, the plan could be of the right
+    form and still say something the website never asked for. So: an addition must be an
+    upload the list names, with exactly those bytes; a removal one the list does not
+    name; a refusal one it names with that file; a forgotten refusal one it no longer
+    calls for."""
+    exact_keys(plan, {"format", "base", "add", "remove", "refuse", "forget"}, "the plan")
+    if not is_format(plan["format"]):
+        raise Stop("the plan has a format this pipeline does not know")
+    listed = {key_of(w): w["sha256"] for w in wanted}
+    if not isinstance(plan["base"], str) or not COMMIT_RE.fullmatch(plan["base"]) or plan["base"] != head:
+        raise Stop("the plan was made for another commit than the one checked out")
+    for part in ("add", "remove", "refuse", "forget"):
+        if not isinstance(plan[part], list):
+            raise Stop(f"the plan's {part} is no list")
+    # The bounds of a run, as the second line: make_plan keeps to them per upload, so a plan
+    # that is beyond them was not made by it.
+    if len(plan["add"]) > batch(env or {}) or max(len(plan["remove"]), len(plan["refuse"]), len(plan["forget"])) > MAX_UPLOADS:
+        raise Stop("the plan holds more than one run may do")
+    pipeline = load_pipeline(root)
+    made = {key_of(m): m for m in pipeline["made"]}
+    if too_many_removals(len(plan["remove"]), len(made), env or {}):
+        raise Stop(f"the plan removes {len(plan['remove'])} of the {len(made)} uploads this pipeline made: this wants a look")
+    touched, total = set(), 0
+    for a in plan["add"]:
+        exact_keys(a, {"folder", "set", "name", "kind", "sha256", "b64"}, "an addition of the plan")
+        judge_names(a["folder"], a["set"], a["name"], a["kind"])
+        if not isinstance(a["sha256"], str) or not SHA256_RE.fullmatch(a["sha256"]) or not isinstance(a["b64"], str):
+            raise Stop(f"the plan's {label(key_of(a))} is not of its form")
+        try:
+            data = base64.b64decode(a["b64"], validate=True)
+        except ValueError as e:
+            raise Stop(f"the plan's {label(key_of(a))} carries no base64") from e
+        if not 0 < len(data) <= MAX_FILE or hashlib.sha256(data).hexdigest() != a["sha256"] \
+                or not data.startswith(PNG_SIGNATURE):
+            raise Stop(f"the plan's {label(key_of(a))} carries other bytes than it names")
+        total += len(data)
+        a["data"] = data
+        if listed.get(key_of(a)) != a["sha256"]:
+            raise Stop(f"the plan adds {label(key_of(a))}, which the list does not name with those bytes")
+        for path in paths_of(a["folder"], a["name"]).values():
+            if within(root, path).exists() and key_of(a) not in made:
+                raise Stop(f"{path} is there and not this pipeline's: it is not overwritten")
+        if key_of(a) in touched:
+            raise Stop(f"the plan names {label(key_of(a))} twice")
+        touched.add(key_of(a))
+    if total > MAX_RUN_BYTES:
+        raise Stop("the plan carries more bytes than one run may")
+    for r in plan["remove"]:
+        exact_keys(r, {"folder", "set", "name"}, "a removal of the plan")
+        judge_names(r["folder"], r["set"], r["name"])
+        if key_of(r) not in made:
+            raise Stop(f"the plan removes {label(key_of(r))}, which this pipeline did not make")
+        if key_of(r) in listed:
+            raise Stop(f"the plan removes {label(key_of(r))}, which the list still names")
+        for path in made[key_of(r)]["paths"]:
+            within(root, path)
+        if key_of(r) in touched:
+            raise Stop(f"the plan names {label(key_of(r))} twice")
+        touched.add(key_of(r))
+    for r in plan["refuse"]:
+        exact_keys(r, {"folder", "set", "name", "files", "code"}, "a refusal of the plan")
+        judge_names(r["folder"], r["set"], r["name"])
+        if r["code"] not in CODES or not isinstance(r["files"], list) or len(r["files"]) != 1 \
+                or not isinstance(r["files"][0], str) or not SHA256_RE.fullmatch(r["files"][0]):
+            raise Stop(f"the plan's refusal of {label(key_of(r))} is not of its form")
+        if listed.get(key_of(r)) != r["files"][0]:
+            raise Stop(f"the plan refuses {label(key_of(r))}, which the list does not name with that file")
+        if key_of(r) in touched:
+            raise Stop(f"the plan names {label(key_of(r))} twice")
+        touched.add(key_of(r))
+    known = {(key_of(r), r["files"][0]) for r in pipeline["refused"]}
+    for f in plan["forget"]:
+        exact_keys(f, {"folder", "set", "name", "files"}, "a forgotten refusal of the plan")
+        judge_names(f["folder"], f["set"], f["name"])
+        if not isinstance(f["files"], list) or len(f["files"]) != 1 or (key_of(f), f["files"][0]) not in known:
+            raise Stop(f"the plan forgets a refusal of {label(key_of(f))} that is not on the list")
+        if listed.get(key_of(f)) == f["files"][0]:
+            raise Stop(f"the plan forgets the refusal of {label(key_of(f))}, which the list still calls for")
+    return pipeline
+
+
+def write_new(root: Path, rel: str, data: bytes) -> None:
+    within(root, rel).parent.mkdir(parents=True, exist_ok=True)
+    within(root, rel).write_bytes(data)            # judged again: no link was there, none is now
+
+
+def apply_plan(root: Path, plan: dict, head: str, now: str, wanted: list[dict], env: dict | None = None) -> dict:
+    """Write what the plan says, into the checkout. Returns what changed, for the commit."""
+    pipeline = judge_plan(plan, root, head, wanted, env)
+    if drift(root, pipeline):
+        raise Stop("made by this pipeline and changed by hand since: nothing is written")
+    made = {key_of(m): m for m in pipeline["made"]}
+    lines = []
+    for r in plan["remove"]:
+        for path in sorted(made[key_of(r)]["paths"]):
+            within(root, path).unlink()
+        del made[key_of(r)]
+        lines.append(f"- {label(key_of(r))}")
+    for a in plan["add"]:
+        folder, name = a["folder"], a["name"]
+        paths = paths_of(folder, name)
+        contents = {paths["texture"]: a["data"], paths["model"]: model_json(folder, name),
+                    paths["item"]: item_json(folder, name)}
+        for path, data in contents.items():
+            write_new(root, path, data)
+        lines.append(f"{'~' if key_of(a) in made else '+'} {label(key_of(a))}")
+        made[key_of(a)] = {"folder": folder, "set": SET, "name": name, "kind": KIND, "source": {ROLE: a["sha256"]},
+                           "paths": {path: hashlib.sha256(data).hexdigest() for path, data in contents.items()}}
+    gone = {(key_of(f), f["files"][0]) for f in plan["forget"]}
+    refused = [r for r in pipeline["refused"] if (key_of(r), r["files"][0]) not in gone]
+    for r in plan["refuse"]:
+        refused = [x for x in refused if key_of(x) != key_of(r)]          # one refusal a name: the newest
+        refused.append({"folder": r["folder"], "set": r["set"], "name": r["name"], "files": r["files"],
+                        "code": r["code"], "at": now})
+        lines.append(f"x {label(key_of(r))} ({r['code']})")
+    new = pipeline_text({"made": list(made.values()), "refused": refused})
+    old = within(root, PIPELINE).read_text(encoding="utf-8") if within(root, PIPELINE).exists() else None
+    if new != old and (old is not None or made or refused):
+        write_new(root, PIPELINE, new.encode())
+    pack = bool(plan["add"] or plan["remove"])
+    return {"pack": pack, "anything": pack or new != (old or pipeline_text(empty_pipeline())), "lines": lines}
+
+
+# ---- between the jobs -------------------------------------------------------------------------
+
+def chunks(text: str, count: int, what: str) -> list[str]:
+    if len(text) > CHUNK * count:
+        raise Stop(f"{what} is larger than one run can hand on")
+    return [text[i * CHUNK:(i + 1) * CHUNK] for i in range(count)]
+
+
+def write_outputs(values: dict[str, str]) -> None:
+    """Job outputs, one line each. Every value written here is ASCII without a line
+    break — JSON made by this file, or base64."""
+    target = os.environ.get("GITHUB_OUTPUT")
+    lines = []
+    for name, value in values.items():
+        if "\n" in value or "\r" in value or not value.isascii():
+            raise Stop(f"the output {name} is not one line of ASCII")
+        lines.append(f"{name}={value}\n")
+    if target:
+        with open(target, "a", encoding="ascii") as f:
+            f.writelines(lines)
+    else:
+        sys.stdout.write("".join(f"{line[:160].rstrip()}{' …' if len(line) > 160 else ''}\n" for line in lines))
+
+
+def joined(env: dict, name: str, count: int) -> str:
+    return "".join(env.get(f"{name}{i + 1}", "") for i in range(count))
+
+
+def git_head(root: Path) -> str:
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[1] not in ("fetch", "check", "apply"):
+        print("usage: pack_uploads.py fetch|check|apply   (run by the workflow, in the repository's checkout)", file=sys.stderr)
+        return 2
+    root, env = Path.cwd(), dict(os.environ)
+    try:
+        if argv[1] == "fetch":
+            got = fetch(root, Path(env.get("RUNNER_TEMP", "/tmp")) / "pack-uploads", env)
+            carried = json.dumps({k: base64.b64encode(v).decode("ascii") for k, v in sorted(got["files"].items())},
+                                 separators=(",", ":"))
+            text = wanted_text(got["wanted"])
+            if len(text) > CHUNK:
+                raise Stop("the wanted set is larger than one run can hand on")
+            write_outputs({"wanted": text, "note": got["note"],
+                           **{f"files{i + 1}": c for i, c in enumerate(chunks(carried, FILES_CHUNKS, "what was fetched"))}})
+            print(got["note"])
+        elif argv[1] == "check":
+            wanted = parse_wanted(env.get("WANTED", ""))
+            try:
+                carried = json.loads(joined(env, "FILES", FILES_CHUNKS) or "{}")
+                if not isinstance(carried, dict):
+                    raise ValueError("no object")
+                files = {}
+                for digest, b64 in carried.items():
+                    if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest) or not isinstance(b64, str):
+                        raise ValueError("not of its form")
+                    files[digest] = base64.b64decode(b64, validate=True)
+            except (ValueError, RecursionError) as e:
+                raise Stop("what the fetch job handed on cannot be read") from e
+            left: list[str] = []
+            plan = make_plan(root, git_head(root), wanted, files, env, left)
+            todo = bool(plan["add"] or plan["remove"] or plan["refuse"] or plan["forget"])
+            text = json.dumps(plan, separators=(",", ":"), ensure_ascii=True)
+            note = plan_summary(plan) + (f", {len(left)} left for the next run" if left else "")
+            write_outputs({"todo": "yes" if todo else "no", "note": note,
+                           **{f"plan{i + 1}": c for i, c in enumerate(chunks(text, PLAN_CHUNKS, "the plan"))}})
+            print(note)
+            for r in plan["refuse"]:
+                print(f"refused: {label(key_of(r))} — {r['code']}")
+        else:
+            text = joined(env, "PLAN", PLAN_CHUNKS)
+            if not text or len(text) > CHUNK * PLAN_CHUNKS:
+                raise Stop("there is no plan, or one larger than a plan can be")
+            try:
+                plan = json.loads(text)
+            except (ValueError, RecursionError) as e:
+                raise Stop("the plan is not JSON") from e
+            wanted = parse_wanted(env.get("WANTED", ""))           # the fetch job's list, not the check job's word for it
+            done = apply_plan(root, plan, git_head(root), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), wanted, env)
+            words = {"+": "+", "-": "-", "~": "~", "x": "refused "}
+            title = "Pack uploads: " + (", ".join(words[line[0]] + line[2:] for line in done["lines"][:6]) or "the list")
+            if len(done["lines"]) > 6:
+                title += f" and {len(done['lines']) - 6} more"
+            write_outputs({"pack": "yes" if done["pack"] else "no", "anything": "yes" if done["anything"] else "no",
+                           "title": title[:200]})
+            print("\n".join(done["lines"]) or "nothing to write")
+    except Stop as e:
+        print(f"STOP: {e}", file=sys.stderr)
+        try:
+            write_outputs({"stop": str(e).replace("\n", " ").encode("ascii", "replace").decode()[:300]})
+        except Stop:
+            pass
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

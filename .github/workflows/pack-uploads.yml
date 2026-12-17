@@ -1,0 +1,194 @@
+name: Pack uploads
+
+# Friends' textures from the website into the pack — every hour, and by hand
+# (Actions → Pack uploads → Run workflow, on main). tools/pack_uploads.py does the work
+# and says at its top what each job may do; in short:
+#
+#   fetch   has the website's login, and no token that can write.
+#   check   has nothing — it is the job that reads the uploaded files.
+#   apply   has the token that can write, and reads no uploaded file. It holds the
+#           check job's plan against the fetch job's list.
+#   ping    tells the check at healthchecks.io how the run ended.
+#
+# No job has both the website's login and a token that can write. No action of anyone
+# else runs here. What one job hands the next travels as job outputs into environment
+# variables — never into the text of a script.
+#
+# A push made with the workflow's own token starts no other workflow (GitHub's rule), so
+# this run makes the pack's release itself, with the same tools/release.sh as a push by
+# hand. It shares the "Pack release" workflow's concurrency group: the two never run
+# side by side.
+#
+# GitHub switches a scheduled workflow off after 60 days without activity in a public
+# repository. Then the pings stop, the check at healthchecks.io says so, and one click
+# switches it on again (Actions → Pack uploads → Enable workflow). No keepalive commits.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      more:
+        description: "After a look: carry up to 60 uploads in this run, and remove uploads even when most of the list is to go"
+        type: boolean
+        default: false
+
+# The workflow's token can do nothing unless a job says so.
+permissions: {}
+
+concurrency:
+  group: pack-release
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pack-export
+    outputs:
+      wanted: ${{ steps.fetch.outputs.wanted }}
+      files1: ${{ steps.fetch.outputs.files1 }}
+      files2: ${{ steps.fetch.outputs.files2 }}
+      files3: ${{ steps.fetch.outputs.files3 }}
+      note: ${{ steps.fetch.outputs.note }}
+      stop: ${{ steps.fetch.outputs.stop }}
+    steps:
+      - name: Check out the commit
+        run: |
+          git init --quiet .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
+          git checkout --quiet FETCH_HEAD
+
+      - name: Ask the website for the wanted set
+        id: fetch
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          ALLOW_MORE: ${{ inputs.more }}
+        run: python3 tools/pack_uploads.py fetch
+
+  check:
+    needs: fetch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      todo: ${{ steps.check.outputs.todo }}
+      plan1: ${{ steps.check.outputs.plan1 }}
+      plan2: ${{ steps.check.outputs.plan2 }}
+      plan3: ${{ steps.check.outputs.plan3 }}
+      plan4: ${{ steps.check.outputs.plan4 }}
+      note: ${{ steps.check.outputs.note }}
+      stop: ${{ steps.check.outputs.stop }}
+    steps:
+      - name: Check out the commit
+        run: |
+          git init --quiet .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
+          git checkout --quiet FETCH_HEAD
+
+      - name: Read every file, make the plan
+        id: check
+        env:
+          WANTED: ${{ needs.fetch.outputs.wanted }}
+          FILES1: ${{ needs.fetch.outputs.files1 }}
+          FILES2: ${{ needs.fetch.outputs.files2 }}
+          FILES3: ${{ needs.fetch.outputs.files3 }}
+          ALLOW_MORE: ${{ inputs.more }}
+        run: python3 tools/pack_uploads.py check
+
+  apply:
+    needs: [fetch, check]
+    if: needs.check.outputs.todo == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # to push the commit and to make the release; nothing else
+    outputs:
+      title: ${{ steps.apply.outputs.title }}
+      stop: ${{ steps.apply.outputs.stop }}
+    steps:
+      - name: Check out the commit
+        run: |
+          git init --quiet .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
+          git checkout --quiet FETCH_HEAD
+
+      - name: Write what the plan says
+        id: apply
+        env:
+          # the list as the fetch job judged it — not the check job's word for it: an
+          # addition must be an upload this list names, a removal one it does not name
+          WANTED: ${{ needs.fetch.outputs.wanted }}
+          PLAN1: ${{ needs.check.outputs.plan1 }}
+          PLAN2: ${{ needs.check.outputs.plan2 }}
+          PLAN3: ${{ needs.check.outputs.plan3 }}
+          PLAN4: ${{ needs.check.outputs.plan4 }}
+          ALLOW_MORE: ${{ inputs.more }}
+        run: python3 tools/pack_uploads.py apply
+
+      - name: Commit, push, release
+        if: steps.apply.outputs.anything == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.apply.outputs.title }}
+          PACK: ${{ steps.apply.outputs.pack }}
+        run: |
+          # Only what this pipeline makes may have changed: its three kinds of path, and its list.
+          other="$(git status --porcelain --untracked-files=all | cut -c4- \
+                   | grep -vE '^(assets/[a-z][a-z0-9_]{1,15}/(textures/item/u/[a-z][a-z0-9_]{0,23}\.png|models/item/u/[a-z][a-z0-9_]{0,23}\.json|items/[a-z][a-z0-9_]{0,23}\.json)|pipeline/uploads\.json)$' || true)"
+          if [ -n "$other" ]; then
+              echo "ERROR: something else changed in the checkout; nothing is committed:" >&2
+              printf '%s\n' "$other" >&2
+              exit 1
+          fi
+          git add --all -- assets pipeline
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet --message "$TITLE"
+          gh auth setup-git
+          # main has moved since this run began? Then the push is refused, the run fails,
+          # and the next one starts from the new main.
+          git push --quiet origin HEAD:refs/heads/main
+          if [ "$PACK" = yes ]; then
+              bash tools/release.sh
+          fi
+
+  ping:
+    needs: [fetch, check, apply]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pack-export
+    steps:
+      - name: Tell the check how the run ended
+        env:
+          PING: ${{ secrets.PACK_UPLOADS_PING_URL }}
+          FETCH: ${{ needs.fetch.result }}
+          CHECK: ${{ needs.check.result }}
+          APPLY: ${{ needs.apply.result }}
+          NOTE_FETCH: ${{ needs.fetch.outputs.note }}
+          NOTE_CHECK: ${{ needs.check.outputs.note }}
+          TITLE: ${{ needs.apply.outputs.title }}
+          STOP_FETCH: ${{ needs.fetch.outputs.stop }}
+          STOP_CHECK: ${{ needs.check.outputs.stop }}
+          STOP_APPLY: ${{ needs.apply.outputs.stop }}
+        run: |
+          if ! [[ "$PING" =~ ^https://[A-Za-z0-9./_-]+$ ]]; then
+              echo "ERROR: the secret PACK_UPLOADS_PING_URL is not set in the environment pack-export, or is no plain https URL" >&2
+              exit 1
+          fi
+          end=""
+          if [ "$FETCH" = success ] && [ "$CHECK" = success ] && { [ "$APPLY" = success ] || [ "$APPLY" = skipped ]; }; then
+              body="fetch: $NOTE_FETCH. check: $NOTE_CHECK. ${TITLE:-nothing to write}"
+          else
+              end="/fail"
+              body="fetch $FETCH, check $CHECK, apply $APPLY. ${STOP_FETCH}${STOP_CHECK}${STOP_APPLY}"
+          fi
+          echo "$body"
+          # the URL reaches curl on its standard input, never on its command line
+          printf 'url = "%s%s"\n' "$PING" "$end" | curl --silent --show-error --fail --max-time 20 --retry 3 \
+              --data-raw "$body" --output /dev/null --config -
