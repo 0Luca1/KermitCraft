@@ -1,0 +1,42 @@
+name: Export probe
+
+# By hand only (Actions → Export probe → Run workflow, on main). It asks the website's
+# export with the pack's service token and prints who answered — status codes and yes/no,
+# nothing else. tools/export-probe.sh does the work.
+#
+# It needs the two secrets CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET, which live in
+# the environment "pack-export"; that environment lets only the branch main deploy, so a
+# run from any other branch or tag gets no secret.
+
+on:
+  workflow_dispatch:
+
+# The workflow's token can do nothing: this job reads a public repository and asks a
+# website.
+permissions: {}
+
+concurrency:
+  group: export-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pack-export
+    steps:
+      # No action from anyone else: the commit is fetched with git itself (the
+      # repository is public, so that needs no token).
+      - name: Check out the commit
+        run: |
+          git init --quiet .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
+          git checkout --quiet FETCH_HEAD
+
+      - name: Ask the export
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bash tools/export-probe.sh
