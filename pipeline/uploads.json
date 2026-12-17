@@ -1,0 +1,20 @@
+{
+ "format": 1,
+ "made": [
+  {
+   "folder": "luca",
+   "kind": "flat",
+   "name": "book",
+   "paths": {
+    "assets/luca/items/book.json": "1f8f774f3084617bbd13c3aab1aa0496f8eb005f0789a469869b9a290a060b45",
+    "assets/luca/models/item/u/book.json": "e5f01152148596aa5934a89cab31d7b9245ba72a73d5e84991c920590a2eb70a",
+    "assets/luca/textures/item/u/book.png": "8b851a52e2a5d81fa925774f0df30040bc86411c8c86d3d69495486adcd2a046"
+   },
+   "set": "items",
+   "source": {
+    "texture": "8b851a52e2a5d81fa925774f0df30040bc86411c8c86d3d69495486adcd2a046"
+   }
+  }
+ ],
+ "refused": []
+}
