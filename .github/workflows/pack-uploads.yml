@@ -1,6 +1,6 @@
 name: Pack uploads
 
-# Friends' textures from the website into the pack — every hour, and by hand
+# Friends' textures from the website into the pack — four times an hour, and by hand
 # (Actions → Pack uploads → Run workflow, on main). tools/pack_uploads.py does the work
 # and says at its top what each job may do; in short:
 #
@@ -25,7 +25,9 @@ name: Pack uploads
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    # GitHub starts only some of a schedule's slots: of the first eleven hourly ones, two.
+    # So four slots an hour, each away from the hour's start, where schedules crowd.
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       more:
