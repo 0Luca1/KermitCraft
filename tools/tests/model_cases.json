@@ -1,0 +1,3188 @@
+{
+ "about": [
+  "Cases for pack_model.py, the one list of what a 3D model of an upload may be. This table is in the pack's",
+  "repository (tools/tests/model_cases.json) and in the website's (tests/model_cases.json), the same bytes, and",
+  "both test suites run every case of it: so the two copies of the list cannot drift apart unseen.",
+  "shape: a model as a friend's file has it, its textures already written by the website (own = the upload's own",
+  "textures) - and the size and SHA-256 of its normal form. refused: what the website refuses although it drops",
+  "unknown keys. stored: a text as the pack's workflow reads it - taken only as the normal form itself. order: which",
+  "of a model's textures is the first. three: the pack's own three models by digest - nobody's file is copied",
+  "here; a test that is given the pack's files shapes them and compares.",
+  "Every model in this table was written for it."
+ ],
+ "format": 1,
+ "shape": [
+  {
+   "case": "one box, one face, one texture",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "bytes": 116,
+   "sha256": "73ca6643b00d105ee6d5391c1719bcab7e90f2e3bf8dcd5ab20a0a281caa9607"
+  },
+  {
+   "case": "the same with its keys in another order",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "elements": [
+     {
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "from": [
+       0,
+       0,
+       0
+      ]
+     }
+    ],
+    "textures": {
+     "0": "pond:item/u/lily"
+    }
+   },
+   "bytes": 116,
+   "sha256": "73ca6643b00d105ee6d5391c1719bcab7e90f2e3bf8dcd5ab20a0a281caa9607"
+  },
+  {
+   "case": "as a modelling program writes one: its own keys go, a display for 'none' goes",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "format_version": "1.21.11",
+    "credit": "Made with a modelling program",
+    "texture_size": [
+     32,
+     32
+    ],
+    "textures": {
+     "3": "pond:item/u/lily",
+     "particle": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "name": "handle",
+      "from": [
+       7,
+       0,
+       7
+      ],
+      "to": [
+       9,
+       12,
+       9
+      ],
+      "shade": false,
+      "rotation": {
+       "angle": 0,
+       "axis": "y",
+       "origin": [
+        8,
+        0,
+        8
+       ]
+      },
+      "faces": {
+       "north": {
+        "uv": [
+         0,
+         0,
+         2,
+         12
+        ],
+        "texture": "#3"
+       },
+       "east": {
+        "uv": [
+         2,
+         0,
+         4,
+         12
+        ],
+        "texture": "#3"
+       },
+       "south": {
+        "uv": [
+         4,
+         0,
+         6,
+         12
+        ],
+        "texture": "#3"
+       },
+       "west": {
+        "uv": [
+         6,
+         0,
+         8,
+         12
+        ],
+        "texture": "#3"
+       },
+       "up": {
+        "uv": [
+         8,
+         0,
+         10,
+         2
+        ],
+        "texture": "#3"
+       },
+       "down": {
+        "uv": [
+         8,
+         2,
+         10,
+         4
+        ],
+        "texture": "#3"
+       }
+      }
+     },
+     {
+      "name": "head",
+      "from": [
+       5.5,
+       12,
+       5.5
+      ],
+      "to": [
+       10.5,
+       16.25,
+       10.5
+      ],
+      "rotation": {
+       "angle": -22.5,
+       "axis": "z",
+       "origin": [
+        8,
+        14,
+        8
+       ]
+      },
+      "faces": {
+       "north": {
+        "uv": [
+         0,
+         12,
+         5,
+         16
+        ],
+        "texture": "#3"
+       },
+       "up": {
+        "uv": [
+         10.5,
+         0.25,
+         15.5,
+         5.25
+        ],
+        "texture": "#3"
+       }
+      }
+     }
+    ],
+    "gui_light": "front",
+    "display": {
+     "thirdperson_righthand": {
+      "rotation": [
+       0,
+       -90,
+       55
+      ],
+      "translation": [
+       0,
+       4,
+       0.5
+      ],
+      "scale": [
+       0.85,
+       0.85,
+       0.85
+      ]
+     },
+     "thirdperson_lefthand": {
+      "rotation": [
+       0,
+       90,
+       -55
+      ],
+      "translation": [
+       0,
+       4,
+       0.5
+      ],
+      "scale": [
+       0.85,
+       0.85,
+       0.85
+      ]
+     },
+     "firstperson_righthand": {
+      "rotation": [
+       0,
+       -90,
+       25
+      ],
+      "translation": [
+       1.13,
+       3.2,
+       1.13
+      ],
+      "scale": [
+       0.68,
+       0.68,
+       0.68
+      ]
+     },
+     "firstperson_lefthand": {
+      "rotation": [
+       0,
+       90,
+       -25
+      ],
+      "translation": [
+       1.13,
+       3.2,
+       1.13
+      ],
+      "scale": [
+       0.68,
+       0.68,
+       0.68
+      ]
+     },
+     "head": {
+      "translation": [
+       0,
+       14.25,
+       0
+      ]
+     },
+     "gui": {
+      "rotation": [
+       30,
+       225,
+       0
+      ],
+      "scale": [
+       0.625,
+       0.625,
+       0.625
+      ]
+     },
+     "ground": {
+      "translation": [
+       0,
+       3,
+       0
+      ],
+      "scale": [
+       0.25,
+       0.25,
+       0.25
+      ]
+     },
+     "fixed": {
+      "scale": [
+       0.5,
+       0.5,
+       0.5
+      ]
+     },
+     "on_shelf": {
+      "rotation": [
+       0,
+       180,
+       0
+      ],
+      "translation": [
+       0,
+       -80,
+       80
+      ],
+      "scale": [
+       -4,
+       4,
+       1
+      ]
+     },
+     "none": {
+      "scale": [
+       9,
+       9,
+       9
+      ]
+     }
+    },
+    "groups": [
+     {
+      "name": "all",
+      "origin": [
+       8,
+       8,
+       8
+      ],
+      "children": [
+       0,
+       1
+      ]
+     }
+    ],
+    "mcmodels": {
+     "anything": [
+      "at",
+      {
+       "all": null
+      }
+     ]
+    }
+   },
+   "bytes": 1304,
+   "sha256": "59b0a78b25ce1ad4fe47928b17a35535a8b3883b1eb4025e3dfa2994aeaad5cb"
+  },
+  {
+   "case": "every key the loader reads, each value at a bound",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "ambientocclusion": false,
+    "gui_light": "side",
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       -16,
+       -16,
+       -16
+      ],
+      "to": [
+       32,
+       32,
+       32
+      ],
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "rotation": {
+       "origin": [
+        -128,
+        0,
+        128
+       ],
+       "x": 12.5,
+       "y": -360,
+       "z": 360,
+       "rescale": false
+      },
+      "faces": {
+       "east": {
+        "texture": "#0",
+        "uv": [
+         0,
+         0,
+         16,
+         16
+        ],
+        "rotation": 270,
+        "cullface": "east",
+        "tintindex": 0
+       },
+       "west": {
+        "texture": "#0",
+        "rotation": 0,
+        "tintindex": -1
+       },
+       "down": {
+        "texture": "#0",
+        "uv": [
+         16,
+         16,
+         0,
+         0
+        ],
+        "rotation": 90,
+        "cullface": "down",
+        "tintindex": 255
+       }
+      }
+     },
+     {
+      "from": [
+       0.5,
+       0.001,
+       -0.0
+      ],
+      "to": [
+       1,
+       2,
+       3
+      ],
+      "light_emission": 0,
+      "faces": {
+       "south": {
+        "texture": "#0",
+        "rotation": 180
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "x",
+       "angle": 45.0,
+       "rescale": true
+      }
+     },
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       1,
+       1,
+       1
+      ],
+      "faces": {
+       "north": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "z",
+       "angle": -45,
+       "rescale": true
+      }
+     },
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       1,
+       1,
+       1
+      ],
+      "faces": {
+       "north": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y",
+       "angle": 90,
+       "rescale": false
+      }
+     }
+    ],
+    "display": {}
+   },
+   "bytes": 958,
+   "sha256": "af2e8d7b258daa0d17ec9dcd6273f87f7b4496b933de1ad8097fddeb762ce0b3"
+  },
+  {
+   "case": "four textures, references in a chain, keys in the map's own order",
+   "own": [
+    "frog:item/u/crown",
+    "frog:item/u/crown-2",
+    "frog:item/u/crown-3",
+    "frog:item/u/crown-4"
+   ],
+   "model": {
+    "textures": {
+     "side": "#1",
+     "particle": "#side",
+     "3": "frog:item/u/crown-4",
+     "1": "frog:item/u/crown-2",
+     "0": "frog:item/u/crown",
+     "2": "frog:item/u/crown-3",
+     "top": "#particle"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#top"
+       },
+       "down": {
+        "texture": "#0"
+       },
+       "north": {
+        "texture": "#2"
+       },
+       "south": {
+        "texture": "#3"
+       },
+       "east": {
+        "texture": "#side"
+       },
+       "west": {
+        "texture": "#particle"
+       }
+      }
+     }
+    ]
+   },
+   "bytes": 378,
+   "sha256": "9e81164a0eae4684fa38f8b6fa6014d5441ef4c02d5b23f1f2f0beef43067faa"
+  }
+ ],
+ "refused": [
+  {
+   "case": "a parent",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "parent": "minecraft:item/handheld"
+   },
+   "code": "parent"
+  },
+  {
+   "case": "no elements",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    }
+   },
+   "code": "form"
+  },
+  {
+   "case": "elements that are no list",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": {
+     "0": {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    }
+   },
+   "code": "form"
+  },
+  {
+   "case": "an empty list of elements",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": []
+   },
+   "code": "limits"
+  },
+  {
+   "case": "an element that is no object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     [
+      0,
+      0,
+      0
+     ]
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a from beyond 32",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       32.001
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a to below -16",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       -16.5,
+       0,
+       0
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a from of two values",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "no to",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "true where a number is read",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       true,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a string where a number is read",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       "16",
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "null where a number is read",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       null,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "no faces",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ]
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "an empty set of faces",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {}
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a face under a name that is no direction",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "top": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a face that is no object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": "#0"
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a face without a texture",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "uv": [
+         0,
+         0,
+         16,
+         16
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a face whose texture is no reference",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "pond:item/u/lily"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a face whose texture is not in the map",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#1"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a uv beyond 16",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "uv": [
+         0,
+         0,
+         16,
+         16.5
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a uv below 0",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "uv": [
+         -1,
+         0,
+         16,
+         16
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a uv of three values",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "uv": [
+         0,
+         0,
+         16
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a face turned by 45",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "rotation": 45
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a face turned by 90.0, no whole number",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "rotation": 90.0
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a face turned by 360",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "rotation": 360
+       }
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a cullface that is no direction",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "cullface": "top"
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a tintindex that is no whole number",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "tintindex": 1.5
+       }
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a tintindex of 256",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0",
+        "tintindex": 256
+       }
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a light_emission of 16",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "light_emission": 16
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a light_emission that is true",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "light_emission": true
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a shade direction that is none",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "shade_direction_override": "top"
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation without an origin",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "axis": "y",
+       "angle": 45
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation with an axis and no angle",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y"
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation with x and y and no z",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "x": 1,
+       "y": 2
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation with an axis, an angle and x, y, z",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y",
+       "angle": 45,
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation with x, y, z and an axis",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "axis": "y"
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation about the axis w",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "w",
+       "angle": 45
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a rotation by 400",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y",
+       "angle": 400
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a rotation whose origin is far away",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        0,
+        129,
+        0
+       ],
+       "axis": "y",
+       "angle": 45
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a rescale that is 1",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y",
+       "angle": 45,
+       "rescale": 1
+      }
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "rescaled, and turned by more than 45",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y",
+       "angle": 45.5,
+       "rescale": true
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "rescaled, and turned by 90 the other way",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "axis": "y",
+       "angle": -90,
+       "rescale": true
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "rescaled, and turned by x, y and z",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": {
+       "origin": [
+        8,
+        8,
+        8
+       ],
+       "x": 0,
+       "y": 22.5,
+       "z": 0,
+       "rescale": true
+      }
+     }
+    ]
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a rotation that is no object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      },
+      "rotation": 45
+     }
+    ]
+   },
+   "code": "form"
+  },
+  {
+   "case": "a display that is no object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "display": []
+   },
+   "code": "form"
+  },
+  {
+   "case": "a display setting that is no object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "display": {
+     "gui": 1
+    }
+   },
+   "code": "form"
+  },
+  {
+   "case": "a display translation of 81",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "display": {
+     "gui": {
+      "translation": [
+       0,
+       81,
+       0
+      ]
+     }
+    }
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a display scale of 5",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "display": {
+     "head": {
+      "scale": [
+       1,
+       1,
+       5
+      ]
+     }
+    }
+   },
+   "code": "limits"
+  },
+  {
+   "case": "a display rotation of two values",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "display": {
+     "fixed": {
+      "rotation": [
+       0,
+       0
+      ]
+     }
+    }
+   },
+   "code": "form"
+  },
+  {
+   "case": "a gui_light that is neither",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "gui_light": "top"
+   },
+   "code": "form"
+  },
+  {
+   "case": "an ambientocclusion that is 1",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ],
+    "ambientocclusion": 1
+   },
+   "code": "form"
+  },
+  {
+   "case": "no texture map",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "an empty texture map",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {},
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a texture map that is a list",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": [
+     "pond:item/u/lily"
+    ],
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "seventeen keys in the texture map",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "1": "pond:item/u/lily",
+     "2": "pond:item/u/lily",
+     "3": "pond:item/u/lily",
+     "4": "pond:item/u/lily",
+     "5": "pond:item/u/lily",
+     "6": "pond:item/u/lily",
+     "7": "pond:item/u/lily",
+     "8": "pond:item/u/lily",
+     "9": "pond:item/u/lily",
+     "10": "pond:item/u/lily",
+     "11": "pond:item/u/lily",
+     "12": "pond:item/u/lily",
+     "13": "pond:item/u/lily",
+     "14": "pond:item/u/lily",
+     "15": "pond:item/u/lily",
+     "16": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a key of the map in capitals",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "Side": "#0"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a key of the map with a hyphen",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "a-b": "#0"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "an empty key in the map",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "": "#0"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a texture of the game's own",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "minecraft:item/diamond"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "another upload's texture",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "1": "pond:item/u/reed"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a texture that is an object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": {
+      "sprite": "pond:item/u/lily",
+      "force_translucent": true
+     }
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a reference to a key that is not there",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "1": "#2"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a reference to itself",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "1": "#1"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "three references in a circle",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "a": "#b",
+     "b": "#c",
+     "c": "#a"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "an upload's second texture that the model does not name",
+   "own": [
+    "pond:item/u/lily",
+    "pond:item/u/lily-2"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a second texture named where the upload has one",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": {
+    "textures": {
+     "0": "pond:item/u/lily",
+     "1": "pond:item/u/lily-2"
+    },
+    "elements": [
+     {
+      "from": [
+       0,
+       0,
+       0
+      ],
+      "to": [
+       16,
+       16,
+       16
+      ],
+      "faces": {
+       "up": {
+        "texture": "#0"
+       }
+      }
+     }
+    ]
+   },
+   "code": "textures"
+  },
+  {
+   "case": "the model itself is a list",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "model": [
+    {
+     "textures": {
+      "0": "pond:item/u/lily"
+     },
+     "elements": [
+      {
+       "from": [
+        0,
+        0,
+        0
+       ],
+       "to": [
+        16,
+        16,
+        16
+       ],
+       "faces": {
+        "up": {
+         "texture": "#0"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "code": "form"
+  }
+ ],
+ "stored": [
+  {
+   "case": "the normal form itself",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "taken"
+  },
+  {
+   "case": "a key the loader does not read",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"credit\":\"x\",\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "an element's name",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"name\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "a display for 'none'",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}],\"display\":{\"none\":{}}}\n",
+   "code": "form"
+  },
+  {
+   "case": "a parent",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"parent\":\"minecraft:item/handheld\",\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "parent"
+  },
+  {
+   "case": "its keys in another order",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}],\"textures\":{\"0\":\"pond:item/u/lily\"}}\n",
+   "code": "form"
+  },
+  {
+   "case": "a blank behind a comma",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0, 0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "written over several lines",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\n \"textures\": {\n  \"0\": \"pond:item/u/lily\"\n },\n \"elements\": [\n  {\n   \"from\": [\n    0,\n    0,\n    0\n   ],\n   \"to\": [\n    16,\n    16,\n    16\n   ],\n   \"faces\": {\n    \"up\": {\n     \"texture\": \"#0\"\n    }\n   }\n  }\n ]\n}\n",
+   "code": "form"
+  },
+  {
+   "case": "no line feed at its end",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}",
+   "code": "form"
+  },
+  {
+   "case": "two line feeds at its end",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n\n",
+   "code": "form"
+  },
+  {
+   "case": "a carriage return before the line feed",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\r\n",
+   "code": "form"
+  },
+  {
+   "case": "16.0 where 16 stood: another number, and written its one way",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16.0,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "taken"
+  },
+  {
+   "case": "1.5 written as 1.50",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[1.50,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "10 written as 1e1",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[1e1,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "0 written as -0",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[-0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "1e999, which reads as infinity",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[1e999,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "limits"
+  },
+  {
+   "case": "NaN",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[NaN,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "json"
+  },
+  {
+   "case": "Infinity",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[Infinity,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "json"
+  },
+  {
+   "case": "a key twice in one object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "json"
+  },
+  {
+   "case": "a letter that is not ASCII, in a string",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"\u00fcp\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "an escape where the letter would do",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"\\u0075p\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "form"
+  },
+  {
+   "case": "another upload's texture",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/reed\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "textures"
+  },
+  {
+   "case": "the game's own texture",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"minecraft:item/diamond\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "textures"
+  },
+  {
+   "case": "this upload's texture under a folder of the same letters and one more",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"ponds:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}\n",
+   "code": "textures"
+  },
+  {
+   "case": "JSON that is no object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "[]\n",
+   "code": "json"
+  },
+  {
+   "case": "nothing",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "",
+   "code": "json"
+  },
+  {
+   "case": "no JSON",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{textures}\n",
+   "code": "json"
+  },
+  {
+   "case": "cut off",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"el",
+   "code": "json"
+  },
+  {
+   "case": "something behind the object",
+   "own": [
+    "pond:item/u/lily"
+   ],
+   "text": "{\"textures\":{\"0\":\"pond:item/u/lily\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#0\"}}}]}{}\n",
+   "code": "json"
+  }
+ ],
+ "order": [
+  {
+   "case": "one sheet under a number, and particle naming it again",
+   "textures": {
+    "0": "luca:item/mace",
+    "particle": "luca:item/mace"
+   },
+   "values": [
+    "luca:item/mace"
+   ]
+  },
+  {
+   "case": "numbers by their number, then names; references are no textures",
+   "textures": {
+    "particle": "#2",
+    "10": "b",
+    "2": "a",
+    "1": "#10",
+    "x": "c"
+   },
+   "values": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "case": "names by name",
+   "textures": {
+    "b": "one",
+    "a": "two",
+    "0": "three"
+   },
+   "values": [
+    "three",
+    "two",
+    "one"
+   ]
+  },
+  {
+   "case": "a value named twice is one texture",
+   "textures": {
+    "0": "sheet",
+    "1": "sheet",
+    "2": "other"
+   },
+   "values": [
+    "sheet",
+    "other"
+   ]
+  },
+  {
+   "case": "five textures",
+   "textures": {
+    "0": "a",
+    "1": "b",
+    "2": "c",
+    "3": "d",
+    "4": "e"
+   },
+   "code": "textures"
+  },
+  {
+   "case": "references only",
+   "textures": {
+    "0": "#1",
+    "1": "#0"
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a value with a blank",
+   "textures": {
+    "0": "my sheet"
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a value of 129 letters",
+   "textures": {
+    "0": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a value that is not ASCII",
+   "textures": {
+    "0": "s\u00e4ge"
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a value with a line feed",
+   "textures": {
+    "0": "sheet\nother"
+   },
+   "code": "textures"
+  },
+  {
+   "case": "an empty value",
+   "textures": {
+    "0": ""
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a value that is no string",
+   "textures": {
+    "0": 7
+   },
+   "code": "textures"
+  },
+  {
+   "case": "a key in capitals",
+   "textures": {
+    "Side": "sheet"
+   },
+   "code": "textures"
+  }
+ ],
+ "three": [
+  {
+   "path": "assets/jumpi/models/item/toffy_link_hat.json",
+   "folder": "jumpi",
+   "name": "link",
+   "raw_sha256": "b8c722803578205984fa4b55f90164ec706983c4296c52b3bf03c6547c59acd0",
+   "normal_bytes": 4340,
+   "normal_sha256": "216e0eccd57a89820296f47c96714c497a2956777f7e9f83a14d35cc415aa15d"
+  },
+  {
+   "path": "assets/jumpi/models/item/wooden_axe.json",
+   "folder": "jumpi",
+   "name": "woodenaxe",
+   "raw_sha256": "c108220eabd9f990b683a7bd899d51565af7114c447c2f73ef71947cc1f62ec2",
+   "normal_bytes": 4534,
+   "normal_sha256": "ebd514fa91fac7cdb7c0bb349919c5a040f225b4202998a32355d644194f1a34"
+  },
+  {
+   "path": "assets/luca/models/item/mace.json",
+   "folder": "luca",
+   "name": "mace",
+   "raw_sha256": "f9ef04a30752a14497da42d609985e66fab10078849643b80f6ddfc5d3d318ba",
+   "normal_bytes": 2049,
+   "normal_sha256": "a88db420f799e741b8d04398cf54da5be919e677de1b934002b45228c2e3cec8"
+  }
+ ]
+}

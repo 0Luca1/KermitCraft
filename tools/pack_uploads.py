@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/pack_uploads.py — friends' textures from the website into the pack.
+"""tools/pack_uploads.py — friends' textures and 3D models from the website into the pack.
 
 Run by the workflow .github/workflows/pack-uploads.yml, hourly and by hand, in three
 jobs that trust each other as little as they can:
@@ -9,8 +9,10 @@ jobs that trust each other as little as they can:
             not deleted — and for the files this repository does not hold yet.
     check   holds nothing: no login, no token that can write. It reads what was fetched
             as DATA — the list key by key, each PNG chunk by chunk and its picture data
-            unpacked in full — and makes the plan: what to add, replace, remove, refuse.
-    apply   holds the token that can write and reads no picture. It takes the plan,
+            unpacked in full, each model by tools/pack_model.py — and makes the plan: what
+            to add, replace, remove, refuse.
+    apply   holds the token that can write and reads no picture and no model: a file is
+            bytes with a SHA-256 to it. It takes the plan,
             judges every name in it again by its own rules and against the list the
             fetch job judged — an addition must be an upload the list names, with those
             bytes; a removal one it does not name —, writes the files, and the workflow
@@ -20,14 +22,27 @@ Nothing from the website is ever run, and nothing it sends decides a path by its
 path is built here, from a folder and a name that passed this file's own patterns and
 lists. The website has the same rules; this file takes none of them on its word.
 
-Where an upload lands (folder = a namespace of the pack, typed in game as folder:name):
+Where an upload lands (folder = a namespace of the pack, typed in game as folder:name).
+A flat texture:
 
     assets/<folder>/textures/item/u/<name>.png    the uploaded bytes, as the site stored them
     assets/<folder>/models/item/u/<name>.json     made here: item/generated, one layer
     assets/<folder>/items/<name>.json             made here: the item definition
 
-The u/ folders hold nothing made by hand. Only items/ is shared with hand-made files:
-there a name must be free, or be one this pipeline made.
+A 3D model — one to four textures of its own:
+
+    assets/<folder>/models/item/u/<name>.json     the model, as the site stored it
+    assets/<folder>/textures/item/u/<name>.png    its first texture
+    assets/<folder>/textures/item/u/<name>-2.png  … to -4: its further textures
+    assets/<folder>/items/<name>.json             made here: the item definition
+
+A name has no "-", so <name>-2 is nobody's upload. The u/ folders hold nothing made by
+hand. Only items/ is shared with hand-made files: there a name must be free, or be one
+this pipeline made.
+
+A model is taken only in its normal form — exactly what tools/pack_model.py writes: the
+keys Minecraft's loader reads and no other, within that file's limits, naming this
+upload's own textures and nothing else of the pack or of the game.
 
 pipeline/uploads.json is this pipeline's own list — what it made (each path with its
 sha256, and the sha256 of the upload it came from) and what it refused (with a reason
@@ -50,9 +65,13 @@ import time
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))       # tools/: this file's own folder, of this checkout
+import pack_model                                               # noqa: E402 — what a 3D model may be
+
 # ---- the rules, this file's own ---------------------------------------------------------------
 
-FORMAT = 1
+FORMATS = (1, 2)                # of the wanted set and of pipeline/uploads.json: 2 where a 3D model is in it
+PLAN_FORMAT = 2                 # of the plan one job hands the next; a plan does not outlive its run
 FOLDER_RE = re.compile(r"[a-z][a-z0-9_]{1,15}")        # judged with fullmatch, always
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -63,18 +82,23 @@ VANILLA = frozenset({"minecraft", "realms"})
 # to check out a path that has one as a part, and every hand commit to this repository is
 # made on a PC: one such path on main, and that clone no longer pulls.
 WINDOWS = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))})
-SET, KIND, ROLE = "items", "flat", "texture"
+SET = "items"
+KINDS = ("flat", "model")       # a flat texture; a 3D model with its textures
+MAX_TEXTURES = pack_model.MAX_TEXTURES
 
 MAX_UPLOADS = 300               # in the wanted set
 MAX_FILE = 64 * 1024            # one texture, as the site stores it
-MAX_LIST_CHARS = 100_000        # the wanted set as text
+MAX_MODEL = pack_model.MAX_BYTES    # one model, as the site stores it: 128 KiB
+MAX_UPLOAD = 192 * 1024         # the files of one upload together: a model and its textures
+MAX_LIST_CHARS = 200_000        # the wanted set as text: 300 models of four textures each are 194,430
 MAX_CHANGES = 20                # uploads one run adds or replaces; the rest comes next hour
 MAX_REMOVALS = 5                # more than this AND more than half of what was made: a stop
-MAX_RUN_BYTES = 200_000         # textures carried by one run; the rest comes next hour
+MAX_RUN_BYTES = 200_000         # bytes carried by one run; the rest comes next hour. MAX_UPLOAD fits, alone.
 # One job hands the next its result as job outputs, which arrive there as environment
 # variables. A variable has room for about 128 kB and a job's outputs for 1 MB (counted
 # as UTF-16), so large values travel in pieces of this many characters.
 CHUNK = 100_000
+WANTED_CHUNKS = 2
 FILES_CHUNKS = 3
 PLAN_CHUNKS = 4
 
@@ -97,7 +121,13 @@ CODES = frozenset({
     "data",           # the picture data is not exactly what the header says
     "too-large",
     "name-taken",     # the pack has that item already, made by hand
+    "model-json",     # a model that is no JSON as the rules read it
+    "model-form",     # … not in its normal form: a key the loader does not read, another order, a parent
+    "model-limits",   # … beyond a limit: elements, a box's bounds, a number
+    "model-textures", # … that names anything but its own textures, or not all of them
 })
+MODEL_CODES = {"json": "model-json", "form": "model-form", "parent": "model-form", "limits": "model-limits",
+               "textures": "model-textures"}
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SIDES = (16, 32, 64)
@@ -142,7 +172,7 @@ def too_many_removals(removals: int, made: int, env: dict) -> bool:
 
 
 def is_format(value) -> bool:
-    return type(value) is int and value == FORMAT          # 1, not True and not 1.0
+    return type(value) is int and value in FORMATS         # 1 or 2, not True and not 1.0
 
 
 def within(root: Path, rel: str) -> Path:
@@ -172,16 +202,52 @@ def judge_names(folder, set_name, name, kind="flat") -> None:
         raise Stop(f"a folder this pipeline does not take: {str(folder)[:40]!r}")
     if not isinstance(name, str) or not NAME_RE.fullmatch(name) or name in WINDOWS:
         raise Stop(f"a name this pipeline does not take: {str(name)[:40]!r}")
-    if set_name != SET or kind != KIND:
+    if set_name != SET or not isinstance(kind, str) or kind not in KINDS:
         raise Stop(f"a set or kind this pipeline does not know: {str(set_name)[:20]!r}, {str(kind)[:20]!r}")
 
 
-def paths_of(folder: str, name: str) -> dict[str, str]:
-    """The three paths of one upload — built here, from names that were judged."""
-    judge_names(folder, SET, name)
-    return {"texture": f"assets/{folder}/textures/item/u/{name}.png",
-            "model": f"assets/{folder}/models/item/u/{name}.json",
-            "item": f"assets/{folder}/items/{name}.json"}
+def roles_of(kind: str, textures: int = 1) -> list[str]:
+    """The files of one upload by their roles, in their order: a flat texture is one file,
+    "texture"; a 3D model is "model", "texture" and, for its further textures, "texture-2"
+    to "texture-4"."""
+    most = MAX_TEXTURES if kind == "model" else 1
+    if kind not in KINDS or type(textures) is not int or not 1 <= textures <= most:
+        raise Stop(f"no upload of the kind {str(kind)[:20]!r} has {str(textures)[:20]} textures")
+    return (["model"] if kind == "model" else []) + ["texture"] + [f"texture-{i}" for i in range(2, textures + 1)]
+
+
+def textures_of(kind, roles) -> int:
+    """How many textures an upload with these roles has — or Stop, unless they are exactly
+    the files of its kind, in their order. A model without its model file, a file twice,
+    a texture-3 without a texture-2: each a Stop."""
+    count = sum(1 for r in roles if isinstance(r, str) and r.startswith("texture")) if isinstance(roles, list) else 0
+    if not isinstance(kind, str) or kind not in KINDS or not 1 <= count <= MAX_TEXTURES or roles != roles_of(kind, count):
+        raise Stop(f"not the files of one upload of the kind {str(kind)[:20]!r}")
+    return count
+
+
+def limit_of(role: str) -> int:
+    return MAX_MODEL if role == "model" else MAX_FILE
+
+
+def source_of(entry: dict) -> dict[str, str]:
+    """Which bytes an upload is: role -> sha256. Two versions of an upload differ in it."""
+    return {f["role"]: f["sha256"] for f in entry["files"]}
+
+
+def digests(entry: dict | None) -> list[str] | None:
+    return None if entry is None else [f["sha256"] for f in entry["files"]]
+
+
+def paths_of(folder: str, name: str, kind: str = "flat", textures: int = 1) -> dict[str, str]:
+    """The paths of one upload — built here, from names that were judged: its item
+    definition, its model, and a texture for each texture role."""
+    judge_names(folder, SET, name, kind)
+    paths = {"item": f"assets/{folder}/items/{name}.json", "model": f"assets/{folder}/models/item/u/{name}.json"}
+    for role in roles_of(kind, textures):
+        if role != "model":
+            paths[role] = f"assets/{folder}/textures/item/u/{name}{role[len('texture'):]}.png"
+    return paths
 
 
 def model_json(folder: str, name: str) -> bytes:
@@ -227,33 +293,48 @@ def parse_wanted(text: str) -> list[dict]:
     for entry in uploads:
         exact_keys(entry, {"folder", "set", "name", "kind", "files"}, "an upload of the wanted set")
         judge_names(entry["folder"], entry["set"], entry["name"], entry["kind"])
+        key = key_of(entry)
+        if entry["kind"] == "model" and data["format"] != 2:
+            # what a release of the website from before 3D models sends for one: its kind as
+            # the database has it, one texture, format 1
+            raise Stop(f"{label(key)}: a 3D model in a list of format 1")
         files = entry["files"]
-        if not isinstance(files, list) or len(files) != 1:
-            raise Stop(f"{label(key_of(entry))}: not exactly one file")
-        f = exact_keys(files[0], {"role", "sha256", "size"}, f"the file of {label(key_of(entry))}")
-        if f["role"] != ROLE or not isinstance(f["sha256"], str) or not SHA256_RE.fullmatch(f["sha256"]):
-            raise Stop(f"{label(key_of(entry))}: a file that is no texture by its sha256")
-        whole_number(f["size"], 1, MAX_FILE, f"the size of {label(key_of(entry))}")
-        if key_of(entry) in seen:
-            raise Stop(f"{label(key_of(entry))} comes twice in the wanted set")
-        seen.add(key_of(entry))
+        if not isinstance(files, list) or not 1 <= len(files) <= 1 + MAX_TEXTURES:
+            raise Stop(f"{label(key)}: not the files of one upload")
+        for f in files:
+            exact_keys(f, {"role", "sha256", "size"}, f"a file of {label(key)}")
+            if not isinstance(f["role"], str) or not isinstance(f["sha256"], str) or not SHA256_RE.fullmatch(f["sha256"]):
+                raise Stop(f"{label(key)}: a file without a role, or that is none by its sha256")
+        textures_of(entry["kind"], [f["role"] for f in files])
+        total = sum(whole_number(f["size"], 1, limit_of(f["role"]), f"the size of a file of {label(key)}") for f in files)
+        if total > MAX_UPLOAD:
+            raise Stop(f"{label(key)}: its files are larger together than one upload may be")
+        if key in seen:
+            raise Stop(f"{label(key)} comes twice in the wanted set")
+        seen.add(key)
         out.append({"folder": entry["folder"], "set": entry["set"], "name": entry["name"], "kind": entry["kind"],
-                    "sha256": f["sha256"], "size": f["size"]})
+                    "files": [{"role": f["role"], "sha256": f["sha256"], "size": f["size"]} for f in files]})
     return sorted(out, key=key_of)
+
+
+def format_of(kinds) -> int:
+    """The format a list is written in: 2 only while a 3D model is in it — so a list
+    without one is what it was before there were any."""
+    return 2 if "model" in kinds else 1
 
 
 def wanted_text(wanted: list[dict]) -> str:
     """The judged list again as text, for the next job: compact, one line, ASCII."""
-    return json.dumps({"format": FORMAT, "uploads": [
+    return json.dumps({"format": format_of({w["kind"] for w in wanted}), "uploads": [
         {"folder": w["folder"], "set": w["set"], "name": w["name"], "kind": w["kind"],
-         "files": [{"role": ROLE, "sha256": w["sha256"], "size": w["size"]}]} for w in wanted]},
+         "files": [{"role": f["role"], "sha256": f["sha256"], "size": f["size"]} for f in w["files"]]} for w in wanted]},
         separators=(",", ":"), ensure_ascii=True)
 
 
 # ---- this repository's own list ---------------------------------------------------------------
 
 def empty_pipeline() -> dict:
-    return {"format": FORMAT, "made": [], "refused": []}
+    return {"format": 1, "made": [], "refused": []}
 
 
 def load_pipeline(root: Path) -> dict:
@@ -268,17 +349,24 @@ def load_pipeline(root: Path) -> dict:
         raise Stop(f"{PIPELINE} cannot be read") from e
     exact_keys(data, {"format", "made", "refused"}, PIPELINE)
     if not is_format(data["format"]) or not isinstance(data["made"], list) or not isinstance(data["refused"], list):
-        raise Stop(f"{PIPELINE} is not of format {FORMAT}")
+        raise Stop(f"{PIPELINE} is not of a format this pipeline knows")
     seen = set()
     for m in data["made"]:
         exact_keys(m, {"folder", "set", "name", "kind", "source", "paths"}, f"an entry of {PIPELINE}")
         judge_names(m["folder"], m["set"], m["name"], m["kind"])
-        expect = paths_of(m["folder"], m["name"])
-        source = exact_keys(m["source"], {ROLE}, f"the source of {label(key_of(m))}")
+        if m["kind"] == "model" and data["format"] != 2:
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} is a 3D model in a list of format 1")
+        source = m["source"]
+        if not isinstance(source, dict):
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} has no source")
+        textures = sum(1 for role in source if role.startswith("texture"))
+        if not 1 <= textures <= MAX_TEXTURES or set(source) != set(roles_of(m["kind"], textures)):
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} does not name exactly the files of its kind")
+        expect = paths_of(m["folder"], m["name"], m["kind"], textures)
         paths = m["paths"]
         if not isinstance(paths, dict) or set(paths) != set(expect.values()):
-            raise Stop(f"{PIPELINE}: {label(key_of(m))} does not name exactly its three paths")
-        for digest in (source[ROLE], *paths.values()):
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} does not name exactly its paths")
+        for digest in (*source.values(), *paths.values()):
             if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
                 raise Stop(f"{PIPELINE}: {label(key_of(m))} has something that is no sha256")
         if key_of(m) in seen:
@@ -287,15 +375,19 @@ def load_pipeline(root: Path) -> dict:
     for r in data["refused"]:
         exact_keys(r, {"folder", "set", "name", "files", "code", "at"}, f"a refusal of {PIPELINE}")
         judge_names(r["folder"], r["set"], r["name"])
-        if (r["code"] not in CODES or not isinstance(r["files"], list) or len(r["files"]) != 1
-                or not isinstance(r["files"][0], str) or not SHA256_RE.fullmatch(r["files"][0])
+        if (r["code"] not in CODES or not isinstance(r["files"], list)
+                or not 1 <= len(r["files"]) <= (1 + MAX_TEXTURES if data["format"] == 2 else 1)
+                or not all(isinstance(d, str) and SHA256_RE.fullmatch(d) for d in r["files"])
                 or not isinstance(r["at"], str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", r["at"])):
             raise Stop(f"{PIPELINE}: the refusal of {label(key_of(r))} is not of its form")
     return data
 
 
 def pipeline_text(data: dict) -> str:
-    data = {"format": FORMAT,
+    """This pipeline's list as it is written: format 2 only while it holds a 3D model, or
+    the refusal of one — a list without either is what it was before there were any."""
+    two = any(m["kind"] == "model" for m in data["made"]) or any(len(r["files"]) > 1 for r in data["refused"])
+    data = {"format": 2 if two else 1,
             "made": sorted(data["made"], key=key_of),
             "refused": sorted(data["refused"], key=lambda r: (key_of(r), r["files"]))}
     return json.dumps(data, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
@@ -405,6 +497,32 @@ def check_png(data: bytes) -> dict:
     return facts
 
 
+# ---- a model, read again ----------------------------------------------------------------------
+
+def check_model(data: bytes, folder: str, name: str, textures: int) -> None:
+    """Is this a 3D model as the site stores one? Taken only as the normal form itself
+    (tools/pack_model.py): the keys the loader reads and no other, in their order, within
+    the limits — and naming this upload's own textures, each of them, and nothing else.
+    Refused with a code otherwise; nothing a model can hold stops the run."""
+    try:
+        pack_model.check(data, pack_model.own_textures(folder, name, textures))
+    except pack_model.ModelError as e:
+        raise Refused(MODEL_CODES[e.code], e.detail) from e
+
+
+def check_upload(wanted_entry: dict, datas: list[bytes]) -> None:
+    """Every file of one upload, read in full: a flat texture's PNG; a model, and each of
+    its textures."""
+    folder, name, kind = wanted_entry["folder"], wanted_entry["name"], wanted_entry["kind"]
+    roles = [f["role"] for f in wanted_entry["files"]]
+    textures = textures_of(kind, roles)
+    for role, data in zip(roles, datas):
+        if role == "model":
+            check_model(data, folder, name, textures)
+        else:
+            check_png(data)
+
+
 # ---- fetch: the job that holds the website's login -------------------------------------------
 
 def curl(url: str, out: Path, max_bytes: int, headers: dict[str, str]) -> int:
@@ -440,32 +558,40 @@ def fetch(root: Path, work: Path, env: dict) -> dict:
     except UnicodeDecodeError as e:
         raise Stop("the wanted set is not text") from e
     pipeline = load_pipeline(root)
-    made = {key_of(m): m["source"][ROLE] for m in pipeline["made"]}
-    refused = {(key_of(r), r["files"][0]) for r in pipeline["refused"]}
-    need = [w for w in wanted if made.get(key_of(w)) != w["sha256"] and (key_of(w), w["sha256"]) not in refused]
-    files, carried, taken, later = {}, 0, 0, []
+    made = {key_of(m): m["source"] for m in pipeline["made"]}
+    refused = {(key_of(r), tuple(r["files"])) for r in pipeline["refused"]}
+    need = [w for w in wanted if made.get(key_of(w)) != source_of(w) and (key_of(w), tuple(digests(w))) not in refused]
+    # `chars`: what this job hands on is one JSON object, sha256 -> base64, in FILES_CHUNKS pieces
+    files, carried, chars, taken, later = {}, 0, 2, 0, []
     for w in need:
         if taken >= batch(env):
             later.append(label(key_of(w)))          # beyond this run's batch: next hour
             continue
-        if w["sha256"] in files:
-            taken += 1
-            continue
-        if carried + w["size"] > MAX_RUN_BYTES:
+        missing = {f["sha256"]: f for f in w["files"] if f["sha256"] not in files}
+        size = sum(f["size"] for f in missing.values())
+        room = sum(70 + 4 * ((f["size"] + 2) // 3) for f in missing.values())
+        if carried + size > MAX_RUN_BYTES or chars + room > CHUNK * FILES_CHUNKS:
             later.append(label(key_of(w)))
             continue
-        target = work / "file"
-        status = curl(f"{base}/export/pack/v1/file-{w['sha256']}", target, MAX_FILE, headers)
-        if status == 404:
-            later.append(label(key_of(w)))          # deleted or replaced since the list: next hour's list says
+        got, gone = {}, False
+        for digest, f in missing.items():
+            target = work / "file"
+            status = curl(f"{base}/export/pack/v1/file-{digest}", target, limit_of(f["role"]), headers)
+            if status == 404:
+                gone = True                         # deleted or replaced since the list: next hour's list says
+                break
+            if status != 200:
+                raise Stop(f"the website's export did not answer with a file it listed (HTTP {status or 'none'})")
+            data = target.read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest or len(data) != f["size"]:
+                raise Stop(f"{label(key_of(w))}: the bytes are not the ones the list names")
+            got[digest] = data
+        if gone:
+            later.append(label(key_of(w)))          # an upload is carried whole or not at all
             continue
-        if status != 200:
-            raise Stop(f"the website's export did not answer with a file it listed (HTTP {status or 'none'})")
-        data = target.read_bytes()
-        if hashlib.sha256(data).hexdigest() != w["sha256"] or len(data) != w["size"]:
-            raise Stop(f"{label(key_of(w))}: the bytes are not the ones the list names")
-        files[w["sha256"]] = data
-        carried += len(data)
+        files.update(got)
+        carried += size
+        chars += room
         taken += 1
     note = f"{len(wanted)} wanted, {len(files)} fetched" + (f", {len(later)} left for the next run" if later else "")
     return {"wanted": wanted, "files": files, "note": note}
@@ -478,56 +604,70 @@ def make_plan(root: Path, base_commit: str, wanted: list[dict], files: dict[str,
     """What a run would do. Reads the fetched files in full; writes nothing.
 
     What one run carries is bounded HERE, per upload: going through the list in its order,
-    an upload whose bytes are at hand is taken only while fewer than batch(env) are taken
-    and its bytes still fit under MAX_RUN_BYTES — each upload's bytes counted, also where
-    two uploads share them (the same picture under seven names is seven times its size in
-    the plan). What does not fit waits for the next run: no refusal, no stop, and the
-    loop goes on, so a small upload behind a large one still gets in. The names of those
-    that wait are appended to `left`."""
+    an upload whose files are all at hand is taken only while fewer than batch(env) are
+    taken, its bytes still fit under MAX_RUN_BYTES — each upload's bytes counted, also
+    where two uploads share them (the same picture under seven names is seven times its
+    size in the plan) — and the plan with it still fits into what one job hands the next,
+    PLAN_CHUNKS pieces. What does not fit waits for the next run: no refusal, no stop, and
+    the loop goes on, so a small upload behind a large one still gets in. The names of
+    those that wait are appended to `left`."""
     pipeline = load_pipeline(root)
     changed_by_hand = drift(root, pipeline)
     if changed_by_hand:
         raise Stop("made by this pipeline and changed by hand since: " + ", ".join(changed_by_hand[:5]))
     made = {key_of(m): m for m in pipeline["made"]}
-    refused = {(key_of(r), r["files"][0]) for r in pipeline["refused"]}
+    refused = {(key_of(r), tuple(r["files"])) for r in pipeline["refused"]}
     wanted_by_key = {key_of(w): w for w in wanted}
+    remove = [{"folder": k[0], "set": k[1], "name": k[2]} for k in sorted(made) if k not in wanted_by_key]
+    # a refusal is kept while the site still wants exactly those files; after that it is forgotten
+    forget = [{"folder": r["folder"], "set": r["set"], "name": r["name"], "files": r["files"]}
+              for r in pipeline["refused"]
+              if digests(wanted_by_key.get(key_of(r))) != r["files"]]
+    if too_many_removals(len(remove), len(made), env or {}):
+        raise Stop(f"{len(remove)} of the {len(made)} uploads this pipeline made are to be removed: this wants a look "
+                   "(then: Run workflow by hand, with 'more' ticked)")
     add, refuse, carried = [], [], 0
+    plan = {"format": PLAN_FORMAT, "base": base_commit, "add": add, "remove": remove, "refuse": refuse, "forget": forget}
+
+    def written(part) -> int:
+        return len(json.dumps(part, separators=(",", ":"), ensure_ascii=True)) + 1
+
+    room = CHUNK * PLAN_CHUNKS - written(plan)
     for w in wanted:
         key = key_of(w)
-        if key in made and made[key]["source"][ROLE] == w["sha256"]:
-            continue                                            # in the pack as it is
-        if (key, w["sha256"]) in refused:
-            continue                                            # judged before; a new version has a new sha256
-        data = files.get(w["sha256"])
-        if data is None:
+        if key in made and made[key]["source"] == source_of(w):
+            continue                                            # in the pack as it is (another kind has other roles)
+        if (key, tuple(digests(w))) in refused:
+            continue                                            # judged before; a new version has other bytes
+        datas = [files.get(f["sha256"]) for f in w["files"]]
+        if any(data is None for data in datas):
             continue                                            # not fetched this run: next hour
-        if len(add) >= batch(env or {}) or carried + len(data) > MAX_RUN_BYTES:
+        size = sum(len(data) for data in datas)
+        entry = {"folder": key[0], "set": key[1], "name": key[2], "kind": w["kind"],
+                 "files": [{"role": f["role"], "sha256": f["sha256"], "b64": base64.b64encode(data).decode("ascii")}
+                           for f, data in zip(w["files"], datas)]}
+        if len(add) >= batch(env or {}) or carried + size > MAX_RUN_BYTES or written(entry) > room:
             if left is not None:
                 left.append(label(key))
             continue                                            # beyond what this run carries: next hour
         try:
-            if hashlib.sha256(data).hexdigest() != w["sha256"]:
-                raise Stop(f"{label(key)}: the bytes are not the ones the list names")
-            if key not in made:
-                for path in paths_of(key[0], key[2]).values():
-                    if within(root, path).exists():
-                        raise Refused("name-taken", path)
-            check_png(data)
+            for f, data in zip(w["files"], datas):
+                if hashlib.sha256(data).hexdigest() != f["sha256"]:
+                    raise Stop(f"{label(key)}: the bytes are not the ones the list names")
+            ours = made[key]["paths"] if key in made else {}
+            for path in paths_of(key[0], key[2], w["kind"], textures_of(w["kind"], [f["role"] for f in w["files"]])).values():
+                if path not in ours and within(root, path).exists():
+                    raise Refused("name-taken", path)
+            check_upload(w, datas)
         except Refused as e:
-            refuse.append({"folder": key[0], "set": key[1], "name": key[2], "files": [w["sha256"]], "code": e.code})
+            refusal = {"folder": key[0], "set": key[1], "name": key[2], "files": digests(w), "code": e.code}
+            refuse.append(refusal)
+            room -= written(refusal)
             continue
-        add.append({"folder": key[0], "set": key[1], "name": key[2], "kind": KIND, "sha256": w["sha256"],
-                    "b64": base64.b64encode(data).decode("ascii")})
-        carried += len(data)
-    remove = [{"folder": k[0], "set": k[1], "name": k[2]} for k in sorted(made) if k not in wanted_by_key]
-    # a refusal is kept while the site still wants exactly that file; after that it is forgotten
-    forget = [{"folder": r["folder"], "set": r["set"], "name": r["name"], "files": r["files"]}
-              for r in pipeline["refused"]
-              if wanted_by_key.get(key_of(r), {}).get("sha256") != r["files"][0]]
-    if too_many_removals(len(remove), len(made), env or {}):
-        raise Stop(f"{len(remove)} of the {len(made)} uploads this pipeline made are to be removed: this wants a look "
-                   "(then: Run workflow by hand, with 'more' ticked)")
-    return {"format": FORMAT, "base": base_commit, "add": add, "remove": remove, "refuse": refuse, "forget": forget}
+        add.append(entry)
+        carried += size
+        room -= written(entry)
+    return plan
 
 
 def plan_summary(plan: dict) -> str:
@@ -546,9 +686,9 @@ def judge_plan(plan, root: Path, head: str, wanted: list[dict], env: dict | None
     name; a refusal one it names with that file; a forgotten refusal one it no longer
     calls for."""
     exact_keys(plan, {"format", "base", "add", "remove", "refuse", "forget"}, "the plan")
-    if not is_format(plan["format"]):
+    if type(plan["format"]) is not int or plan["format"] != PLAN_FORMAT:
         raise Stop("the plan has a format this pipeline does not know")
-    listed = {key_of(w): w["sha256"] for w in wanted}
+    listed = {key_of(w): w for w in wanted}
     if not isinstance(plan["base"], str) or not COMMIT_RE.fullmatch(plan["base"]) or plan["base"] != head:
         raise Stop("the plan was made for another commit than the one checked out")
     for part in ("add", "remove", "refuse", "forget"):
@@ -564,27 +704,43 @@ def judge_plan(plan, root: Path, head: str, wanted: list[dict], env: dict | None
         raise Stop(f"the plan removes {len(plan['remove'])} of the {len(made)} uploads this pipeline made: this wants a look")
     touched, total = set(), 0
     for a in plan["add"]:
-        exact_keys(a, {"folder", "set", "name", "kind", "sha256", "b64"}, "an addition of the plan")
+        exact_keys(a, {"folder", "set", "name", "kind", "files"}, "an addition of the plan")
         judge_names(a["folder"], a["set"], a["name"], a["kind"])
-        if not isinstance(a["sha256"], str) or not SHA256_RE.fullmatch(a["sha256"]) or not isinstance(a["b64"], str):
-            raise Stop(f"the plan's {label(key_of(a))} is not of its form")
-        try:
-            data = base64.b64decode(a["b64"], validate=True)
-        except ValueError as e:
-            raise Stop(f"the plan's {label(key_of(a))} carries no base64") from e
-        if not 0 < len(data) <= MAX_FILE or hashlib.sha256(data).hexdigest() != a["sha256"] \
-                or not data.startswith(PNG_SIGNATURE):
-            raise Stop(f"the plan's {label(key_of(a))} carries other bytes than it names")
-        total += len(data)
-        a["data"] = data
-        if listed.get(key_of(a)) != a["sha256"]:
-            raise Stop(f"the plan adds {label(key_of(a))}, which the list does not name with those bytes")
-        for path in paths_of(a["folder"], a["name"]).values():
-            if within(root, path).exists() and key_of(a) not in made:
+        key, files = key_of(a), a["files"]
+        if not isinstance(files, list) or not 1 <= len(files) <= 1 + MAX_TEXTURES:
+            raise Stop(f"the plan's {label(key)} is not of its form")
+        for f in files:
+            exact_keys(f, {"role", "sha256", "b64"}, f"a file of the plan's {label(key)}")
+            if not isinstance(f["role"], str) or not isinstance(f["sha256"], str) or not SHA256_RE.fullmatch(f["sha256"]) \
+                    or not isinstance(f["b64"], str):
+                raise Stop(f"the plan's {label(key)} is not of its form")
+        textures = textures_of(a["kind"], [f["role"] for f in files])
+        size = 0
+        for f in files:
+            try:
+                data = base64.b64decode(f["b64"], validate=True)
+            except ValueError as e:
+                raise Stop(f"the plan's {label(key)} carries no base64") from e
+            # a model is bytes with a sha256 to this job, which parses nothing; a texture at
+            # least begins as one
+            if not 0 < len(data) <= limit_of(f["role"]) or hashlib.sha256(data).hexdigest() != f["sha256"] \
+                    or (f["role"] != "model" and not data.startswith(PNG_SIGNATURE)):
+                raise Stop(f"the plan's {label(key)} carries other bytes than it names")
+            f["data"] = data
+            size += len(data)
+        if size > MAX_UPLOAD:
+            raise Stop(f"the plan's {label(key)} is larger than one upload may be")
+        total += size
+        w = listed.get(key)
+        if w is None or source_of(w) != source_of(a):                # role by role; another kind has other roles
+            raise Stop(f"the plan adds {label(key)}, which the list does not name with those bytes")
+        ours = made[key]["paths"] if key in made else {}
+        for path in paths_of(a["folder"], a["name"], a["kind"], textures).values():
+            if within(root, path).exists() and path not in ours:
                 raise Stop(f"{path} is there and not this pipeline's: it is not overwritten")
-        if key_of(a) in touched:
-            raise Stop(f"the plan names {label(key_of(a))} twice")
-        touched.add(key_of(a))
+        if key in touched:
+            raise Stop(f"the plan names {label(key)} twice")
+        touched.add(key)
     if total > MAX_RUN_BYTES:
         raise Stop("the plan carries more bytes than one run may")
     for r in plan["remove"]:
@@ -602,21 +758,22 @@ def judge_plan(plan, root: Path, head: str, wanted: list[dict], env: dict | None
     for r in plan["refuse"]:
         exact_keys(r, {"folder", "set", "name", "files", "code"}, "a refusal of the plan")
         judge_names(r["folder"], r["set"], r["name"])
-        if r["code"] not in CODES or not isinstance(r["files"], list) or len(r["files"]) != 1 \
-                or not isinstance(r["files"][0], str) or not SHA256_RE.fullmatch(r["files"][0]):
+        if r["code"] not in CODES or not isinstance(r["files"], list) \
+                or not all(isinstance(d, str) and SHA256_RE.fullmatch(d) for d in r["files"]):
             raise Stop(f"the plan's refusal of {label(key_of(r))} is not of its form")
-        if listed.get(key_of(r)) != r["files"][0]:
-            raise Stop(f"the plan refuses {label(key_of(r))}, which the list does not name with that file")
+        if digests(listed.get(key_of(r))) != r["files"]:
+            raise Stop(f"the plan refuses {label(key_of(r))}, which the list does not name with those files")
         if key_of(r) in touched:
             raise Stop(f"the plan names {label(key_of(r))} twice")
         touched.add(key_of(r))
-    known = {(key_of(r), r["files"][0]) for r in pipeline["refused"]}
+    known = {(key_of(r), tuple(r["files"])) for r in pipeline["refused"]}
     for f in plan["forget"]:
         exact_keys(f, {"folder", "set", "name", "files"}, "a forgotten refusal of the plan")
         judge_names(f["folder"], f["set"], f["name"])
-        if not isinstance(f["files"], list) or len(f["files"]) != 1 or (key_of(f), f["files"][0]) not in known:
+        if not isinstance(f["files"], list) or not all(isinstance(d, str) for d in f["files"]) \
+                or (key_of(f), tuple(f["files"])) not in known:
             raise Stop(f"the plan forgets a refusal of {label(key_of(f))} that is not on the list")
-        if listed.get(key_of(f)) == f["files"][0]:
+        if digests(listed.get(key_of(f))) == f["files"]:
             raise Stop(f"the plan forgets the refusal of {label(key_of(f))}, which the list still calls for")
     return pipeline
 
@@ -639,17 +796,27 @@ def apply_plan(root: Path, plan: dict, head: str, now: str, wanted: list[dict], 
         del made[key_of(r)]
         lines.append(f"- {label(key_of(r))}")
     for a in plan["add"]:
-        folder, name = a["folder"], a["name"]
-        paths = paths_of(folder, name)
-        contents = {paths["texture"]: a["data"], paths["model"]: model_json(folder, name),
-                    paths["item"]: item_json(folder, name)}
+        folder, name, kind, key = a["folder"], a["name"], a["kind"], key_of(a)
+        by_role = {f["role"]: f["data"] for f in a["files"]}
+        paths = paths_of(folder, name, kind, textures_of(kind, [f["role"] for f in a["files"]]))
+        # a flat texture's model is made here; a 3D model's is the uploaded one, as bytes
+        contents = {paths["item"]: item_json(folder, name),
+                    paths["model"]: by_role["model"] if kind == "model" else model_json(folder, name)}
+        for role, data in by_role.items():
+            if role != "model":
+                contents[paths[role]] = data
+        if key in made:
+            # a new version of another kind, or with fewer textures: what it no longer has goes
+            for path in sorted(set(made[key]["paths"]) - set(contents)):
+                within(root, path).unlink()
         for path, data in contents.items():
             write_new(root, path, data)
-        lines.append(f"{'~' if key_of(a) in made else '+'} {label(key_of(a))}")
-        made[key_of(a)] = {"folder": folder, "set": SET, "name": name, "kind": KIND, "source": {ROLE: a["sha256"]},
-                           "paths": {path: hashlib.sha256(data).hexdigest() for path, data in contents.items()}}
-    gone = {(key_of(f), f["files"][0]) for f in plan["forget"]}
-    refused = [r for r in pipeline["refused"] if (key_of(r), r["files"][0]) not in gone]
+        lines.append(f"{'~' if key in made else '+'} {label(key)}")
+        made[key] = {"folder": folder, "set": SET, "name": name, "kind": kind,
+                     "source": {f["role"]: f["sha256"] for f in a["files"]},
+                     "paths": {path: hashlib.sha256(data).hexdigest() for path, data in contents.items()}}
+    gone = {(key_of(f), tuple(f["files"])) for f in plan["forget"]}
+    refused = [r for r in pipeline["refused"] if (key_of(r), tuple(r["files"])) not in gone]
     for r in plan["refuse"]:
         refused = [x for x in refused if key_of(x) != key_of(r)]          # one refusal a name: the newest
         refused.append({"folder": r["folder"], "set": r["set"], "name": r["name"], "files": r["files"],
@@ -706,13 +873,12 @@ def main(argv: list[str]) -> int:
             carried = json.dumps({k: base64.b64encode(v).decode("ascii") for k, v in sorted(got["files"].items())},
                                  separators=(",", ":"))
             text = wanted_text(got["wanted"])
-            if len(text) > CHUNK:
-                raise Stop("the wanted set is larger than one run can hand on")
-            write_outputs({"wanted": text, "note": got["note"],
+            write_outputs({"note": got["note"],
+                           **{f"wanted{i + 1}": c for i, c in enumerate(chunks(text, WANTED_CHUNKS, "the wanted set"))},
                            **{f"files{i + 1}": c for i, c in enumerate(chunks(carried, FILES_CHUNKS, "what was fetched"))}})
             print(got["note"])
         elif argv[1] == "check":
-            wanted = parse_wanted(env.get("WANTED", ""))
+            wanted = parse_wanted(joined(env, "WANTED", WANTED_CHUNKS))
             try:
                 carried = json.loads(joined(env, "FILES", FILES_CHUNKS) or "{}")
                 if not isinstance(carried, dict):
@@ -742,7 +908,7 @@ def main(argv: list[str]) -> int:
                 plan = json.loads(text)
             except (ValueError, RecursionError) as e:
                 raise Stop("the plan is not JSON") from e
-            wanted = parse_wanted(env.get("WANTED", ""))           # the fetch job's list, not the check job's word for it
+            wanted = parse_wanted(joined(env, "WANTED", WANTED_CHUNKS))   # the fetch job's list, not the check job's word for it
             done = apply_plan(root, plan, git_head(root), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), wanted, env)
             words = {"+": "+", "-": "-", "~": "~", "x": "refused "}
             title = "Pack uploads: " + (", ".join(words[line[0]] + line[2:] for line in done["lines"][:6]) or "the list")

@@ -47,7 +47,8 @@ jobs:
     timeout-minutes: 10
     environment: pack-export
     outputs:
-      wanted: ${{ steps.fetch.outputs.wanted }}
+      wanted1: ${{ steps.fetch.outputs.wanted1 }}
+      wanted2: ${{ steps.fetch.outputs.wanted2 }}
       files1: ${{ steps.fetch.outputs.files1 }}
       files2: ${{ steps.fetch.outputs.files2 }}
       files3: ${{ steps.fetch.outputs.files3 }}
@@ -92,7 +93,8 @@ jobs:
       - name: Read every file, make the plan
         id: check
         env:
-          WANTED: ${{ needs.fetch.outputs.wanted }}
+          WANTED1: ${{ needs.fetch.outputs.wanted1 }}
+          WANTED2: ${{ needs.fetch.outputs.wanted2 }}
           FILES1: ${{ needs.fetch.outputs.files1 }}
           FILES2: ${{ needs.fetch.outputs.files2 }}
           FILES3: ${{ needs.fetch.outputs.files3 }}
@@ -122,7 +124,8 @@ jobs:
         env:
           # the list as the fetch job judged it — not the check job's word for it: an
           # addition must be an upload this list names, a removal one it does not name
-          WANTED: ${{ needs.fetch.outputs.wanted }}
+          WANTED1: ${{ needs.fetch.outputs.wanted1 }}
+          WANTED2: ${{ needs.fetch.outputs.wanted2 }}
           PLAN1: ${{ needs.check.outputs.plan1 }}
           PLAN2: ${{ needs.check.outputs.plan2 }}
           PLAN3: ${{ needs.check.outputs.plan3 }}

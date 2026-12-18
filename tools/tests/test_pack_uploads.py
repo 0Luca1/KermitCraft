@@ -1,4 +1,5 @@
 """Tests of tools/pack_uploads.py — every refusal it makes, and what a run writes.
+(What a 3D model may be is tools/pack_model.py's, with tests of its own beside these.)
 
     python3 -m unittest discover -s tools/tests -v          (in the repository's top folder)
 
@@ -24,6 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import pack_model as pm                                                     # noqa: E402
 import pack_uploads as pu                                                   # noqa: E402
 
 NOW = "2026-12-17T18:00:00Z"
@@ -149,8 +151,28 @@ def entry(folder="luca", name="gem", data=None, **change) -> dict:
     return e
 
 
+def model(folder="luca", name="mace", textures=1, boxes=1, **more) -> bytes:
+    """A 3D model as the website stores one: in its normal form, naming its own textures."""
+    own = pm.own_textures(folder, name, textures)
+    box = {"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"up": {"texture": "#0"}}}
+    return pm.text(pm.shape({"textures": {str(i): t for i, t in enumerate(own)}, "elements": [box] * boxes, **more}, own))
+
+
+def mentry(folder="luca", name="mace", data=None, textures=None, **change) -> dict:
+    """A 3D model in the website's list: its model, then its textures."""
+    textures = [png(32, fill=7)] if textures is None else textures
+    data = model(folder, name, len(textures)) if data is None else data
+    roles = ["model", "texture"] + [f"texture-{i}" for i in range(2, len(textures) + 1)]
+    e = {"folder": folder, "set": "items", "name": name, "kind": "model",
+         "files": [{"role": r, "sha256": sha(d), "size": len(d)} for r, d in zip(roles, [data, *textures])]}
+    e.update(change)
+    return e
+
+
 def listing(*entries, **change) -> str:
-    return json.dumps({"format": 1, "uploads": list(entries), **change})
+    """The list as the website sends it: format 2 only while a 3D model is in it."""
+    two = any(isinstance(e, dict) and e.get("kind") == "model" for e in entries)
+    return json.dumps({"format": 2 if two else 1, "uploads": list(entries), **change})
 
 
 class Wanted(unittest.TestCase):
@@ -169,10 +191,12 @@ class Wanted(unittest.TestCase):
     def test_anything_else_stops_the_run(self):
         e = entry()
         f = e["files"][0]
-        for bad in ("", "not json", "[]", '{"format":1}', listing(e, more=1), listing(e, format=2), listing(e, format=True),
+        for bad in ("", "not json", "[]", '{"format":1}', listing(e, more=1), listing(e, format=3), listing(e, format=0),
+                    listing(e, format=True), listing(e, format="2"),
                     json.dumps({"format": 1, "uploads": {}}), listing(*[entry(name=f"n{i}") for i in range(301)]),
                     listing({**e, "uploader": "someone"}), listing({k: v for k, v in e.items() if k != "kind"}),
-                    listing(entry(set="equipment")), listing(entry(kind="model")),
+                    listing(entry(set="equipment")), listing(entry(kind="model")), listing(entry(kind="sheet")),
+                    listing(entry(kind=["flat"])),
                     listing({**e, "files": []}), listing({**e, "files": [f, f]}), listing({**e, "files": [{**f, "role": "model"}]}),
                     listing({**e, "files": [{**f, "sha256": f["sha256"].upper()}]}), listing({**e, "files": [{**f, "sha256": f["sha256"] + "\n"}]}),
                     listing({**e, "files": [{**f, "sha256": 7}]}), listing({**e, "files": [{**f, "extra": 1}]}),
@@ -183,6 +207,44 @@ class Wanted(unittest.TestCase):
         for size in (0, -1, pu.MAX_FILE + 1, True, "75", 7.5, None):
             self.stop(listing({**e, "files": [{**f, "size": size}]}))
         self.stop(" " * (pu.MAX_LIST_CHARS + 1))
+        self.assertEqual(len(pu.parse_wanted(listing(e, format=2))), 1)            # format 2 says "there may be a model", no more
+
+    def test_a_list_with_3d_models(self):
+        a, b = png(fill=1), png(32, fill=2)
+        two = mentry("frog", "crown", textures=[a, b])
+        got = pu.parse_wanted(listing(entry("pond", "lily"), two, mentry()))
+        self.assertEqual([(pu.label(pu.key_of(w)), w["kind"], [f["role"] for f in w["files"]]) for w in got],
+                         [("frog:crown", "model", ["model", "texture", "texture-2"]), ("luca:mace", "model", ["model", "texture"]),
+                          ("pond:lily", "flat", ["texture"])])
+        self.assertEqual(pu.parse_wanted(pu.wanted_text(got)), got)
+        self.assertIn('"format":2', pu.wanted_text(got))
+        self.assertIn('"format":1', pu.wanted_text([w for w in got if w["kind"] == "flat"]))
+        self.assertEqual(pu.source_of(got[0]), {"model": two["files"][0]["sha256"], "texture": sha(a), "texture-2": sha(b)})
+        m, t, t2 = two["files"]
+        # what a release of the website from before 3D models sends for one: its kind, one texture, format 1
+        self.assertIn("format 1", self.stop(listing(two, format=1)))
+        self.assertIn("not the files", self.stop(json.dumps({"format": 1, "uploads": [{**two, "files": [t]}]}).replace('"format": 1', '"format": 2')))
+        for files in ([t], [m], [t, m], [m, t2], [m, t, t], [m, t, {**t2, "role": "texture-3"}], [m, m, t], [m, t, {**t2, "role": "normal"}],
+                      [m, t, {**t2, "role": 2}], [m, t, t2, {**t2, "role": "texture-3"}, {**t2, "role": "texture-4"}, {**t2, "role": "texture-5"}],
+                      [m, {**t, "role": "texture-1"}], [], [m, t, {**t2, "role": "texture-2\n"}]):
+            self.stop(listing({**two, "files": files}))
+        self.stop(listing({**entry(), "files": [m]}))                              # a flat texture is one texture
+        self.stop(listing({**entry(), "files": [m, t]}))
+        # each file by its role's limit, and the upload as a whole
+        pu.parse_wanted(listing({**two, "files": [{**m, "size": pu.MAX_MODEL}, {**t, "size": pu.MAX_FILE}]}))
+        self.stop(listing({**two, "files": [{**m, "size": pu.MAX_MODEL + 1}, t]}))
+        self.stop(listing({**two, "files": [m, {**t, "size": pu.MAX_FILE + 1}]}))
+        self.assertIn("larger together", self.stop(listing({**two, "files": [{**m, "size": pu.MAX_MODEL}, {**t, "size": pu.MAX_FILE},
+                                                                             {**t2, "size": 1}]})))
+        self.assertEqual((pu.MAX_MODEL, pu.MAX_UPLOAD, pu.MAX_TEXTURES), (128 * 1024, 192 * 1024, 4))
+        # the longest list there can be is one this pipeline reads and hands on
+        longest = [{"folder": "f" * 16, "set": "items", "name": f"{i:03d}".ljust(24, "n"), "kind": "model",
+                    "files": [{"role": r, "sha256": f"{i:064x}", "size": pu.MAX_MODEL if r == "model" else 16384}
+                              for r in pu.roles_of("model", 4)]} for i in range(pu.MAX_UPLOADS)]
+        longest = [{**e, "name": "n" + e["name"][:23]} for e in longest]
+        text = pu.wanted_text(pu.parse_wanted(json.dumps({"format": 2, "uploads": longest}, separators=(",", ":"))))
+        self.assertLess(len(text), pu.MAX_LIST_CHARS)
+        self.assertEqual("".join(pu.chunks(text, pu.WANTED_CHUNKS, "the wanted set")), text)
 
     def test_folders_and_names_by_this_file_s_own_rules(self):
         for folder in ("minecraft", "realms", "con", "aux", "nul", "prn", "com0", "com9", "lpt1", "a", "Luca", "1st", "my-folder",
@@ -350,7 +412,7 @@ class Runs(Repo):
         # … and the apply where it reads one
         gone = [{"folder": "luca", "set": "items", "name": m["name"]} for m in self.pipeline()["made"]]
         with self.assertRaises(pu.Stop) as c:
-            pu.apply_plan(self.root, {"format": 1, "base": self.head(), "add": [], "remove": gone, "refuse": [], "forget": []},
+            pu.apply_plan(self.root, {"format": pu.PLAN_FORMAT, "base": self.head(), "add": [], "remove": gone, "refuse": [], "forget": []},
                           self.head(), NOW, [])
         self.assertIn("15 of the 15", str(c.exception))
         self.assertEqual(len(self.pipeline()["made"]), 15)
@@ -382,7 +444,7 @@ class Runs(Repo):
             with self.assertRaises(pu.Stop) as c:
                 pu.make_plan(self.root, self.head(), [], {})
             self.assertIn("assets/luca/items/gem.json", str(c.exception))
-            plan = {"format": 1, "base": self.head(), "add": [], "remove": [{"folder": "luca", "set": "items", "name": "gem"}],
+            plan = {"format": pu.PLAN_FORMAT, "base": self.head(), "add": [], "remove": [{"folder": "luca", "set": "items", "name": "gem"}],
                     "refuse": [], "forget": []}
             with self.assertRaises(pu.Stop):
                 pu.apply_plan(self.root, plan, self.head(), NOW, [])
@@ -402,31 +464,49 @@ class PlanOnNobodysWord(Repo):
         self.before = self.tree()
 
     def add(self, folder="luca", name="gem", data=None, **change) -> dict:
+        """An addition of a flat texture; sha256, b64 and role, if given, bend its one file."""
         data = self.data if data is None else data
-        return {"folder": folder, "set": "items", "name": name, "kind": "flat", "sha256": sha(data),
-                "b64": base64.b64encode(data).decode(), **change}
+        f = {"role": "texture", "sha256": sha(data), "b64": base64.b64encode(data).decode()}
+        for k in ("role", "sha256", "b64"):
+            if k in change:
+                f[k] = change.pop(k)
+        return {"folder": folder, "set": "items", "name": name, "kind": "flat", "files": [f], **change}
+
+    def madd(self, folder="luca", name="mace", data=None, textures=None, **change) -> dict:
+        """An addition of a 3D model: its model, then its textures."""
+        textures = [png(32, fill=7)] if textures is None else textures
+        data = model(folder, name, len(textures)) if data is None else data
+        return {"folder": folder, "set": "items", "name": name, "kind": "model",
+                "files": [{"role": r, "sha256": sha(d), "b64": base64.b64encode(d).decode()}
+                          for r, d in zip(pu.roles_of("model", len(textures)), [data, *textures])], **change}
 
     def plan(self, **parts) -> dict:
-        return {"format": 1, "base": self.head(), "add": [], "remove": [], "refuse": [], "forget": [], **parts}
+        return {"format": pu.PLAN_FORMAT, "base": self.head(), "add": [], "remove": [], "refuse": [], "forget": [], **parts}
 
     def listed(self, plan=None, *more) -> list[dict]:
         """A list that agrees with the plan wherever the plan is of its form — so that what
         stops a test's plan is the one thing wrong with it, not a list that says otherwise."""
-        want = {("luca", "items", "gem"): sha(self.data)}
+        want = {("luca", "items", "gem"): [sha(self.data)]}
         for part in ("add", "refuse"):
             for e in (plan or {}).get(part, []) if isinstance(plan, dict) and isinstance(plan.get(part), list) else []:
                 try:
                     pu.judge_names(e["folder"], e["set"], e["name"], e.get("kind", "flat"))
-                    digest = e["sha256"] if part == "add" else e["files"][0]
-                    if isinstance(digest, str) and pu.SHA256_RE.fullmatch(digest):
-                        want[pu.key_of(e)] = digest
+                    found = [f["sha256"] for f in e["files"]] if part == "add" else list(e["files"])
+                    if found and all(isinstance(d, str) and pu.SHA256_RE.fullmatch(d) for d in found):
+                        want[pu.key_of(e)] = found
                 except (pu.Stop, KeyError, TypeError, IndexError):
                     pass
         for e in (plan or {}).get("remove", []) if isinstance(plan, dict) and isinstance(plan.get("remove"), list) else []:
             if isinstance(e, dict):
                 want.pop((e.get("folder"), e.get("set"), e.get("name")), None)
-        want.update(more)
-        return [{"folder": k[0], "set": k[1], "name": k[2], "kind": "flat", "sha256": d, "size": 1} for k, d in sorted(want.items())]
+        want.update({k: [d] if isinstance(d, str) else d for k, d in more})
+        out = []
+        for k, found in sorted(want.items()):                    # one file: a flat texture; more: a model and its textures
+            kind = "flat" if len(found) == 1 else "model"
+            roles = pu.roles_of(kind, min(max(len(found) - (kind == "model"), 1), pu.MAX_TEXTURES))
+            out.append({"folder": k[0], "set": k[1], "name": k[2], "kind": kind,
+                        "files": [{"role": r, "sha256": d, "size": 1} for r, d in zip(roles, found)]})
+        return out
 
     def stopped(self, plan, env=None, wanted=None) -> str:
         with self.assertRaises(pu.Stop) as c:
@@ -439,7 +519,8 @@ class PlanOnNobodysWord(Repo):
     def test_its_shape(self):
         good = self.plan()
         for bad in ([], "x", None, {k: v for k, v in good.items() if k != "forget"}, {**good, "run": "rm -rf"},
-                    {**good, "format": 2}, {**good, "format": True}, {**good, "base": "0" * 40}, {**good, "base": self.head() + "\n"},
+                    {**good, "format": 1}, {**good, "format": 3}, {**good, "format": True}, {**good, "format": 2.0},
+                    {**good, "base": "0" * 40}, {**good, "base": self.head() + "\n"},
                     {**good, "base": None}, {**good, "add": {}}, {**good, "remove": "all"}):
             self.stopped(bad)
 
@@ -501,7 +582,7 @@ class PlanOnNobodysWord(Repo):
         self.assertIn("still calls for", self.stopped(self.plan(forget=[{**gem, "name": "r", "files": [sha(b"x")]}]), wanted=listed_r))
         # … and the same four, when the list agrees, are carried out
         done = pu.apply_plan(self.root, self.plan(add=[new], forget=[{**gem, "name": "r", "files": [sha(b"x")]}]), self.head(), NOW,
-                             self.listed(None, (("jumpi", "items", "notlisted"), new["sha256"])))
+                             self.listed(None, (("jumpi", "items", "notlisted"), new["files"][0]["sha256"])))
         self.assertEqual(done["lines"], ["+ jumpi:notlisted"])
         self.commit("listed")
         done = pu.apply_plan(self.root, self.plan(remove=[gem]), self.head(), NOW, [])
@@ -537,8 +618,10 @@ class PlanOnNobodysWord(Repo):
         self.stopped(self.plan(add=[self.add()], remove=[gem]))
         self.stopped(self.plan(remove=[gem, gem]))
         self.stopped(self.plan(refuse=[{**gem, "name": "r", "files": [sha(b"x")], "code": "because"}]))
-        self.stopped(self.plan(refuse=[{**gem, "name": "r", "files": [sha(b"x"), sha(b"y")], "code": "data"}]))
+        self.stopped(self.plan(refuse=[{**gem, "name": "r", "files": [sha(bytes([i])) for i in range(6)], "code": "data"}]))
+        self.stopped(self.plan(refuse=[{**gem, "name": "r", "files": [], "code": "data"}]))
         self.stopped(self.plan(refuse=[{**gem, "name": "r", "files": ["x"], "code": "data"}]))
+        self.stopped(self.plan(refuse=[{**gem, "name": "r", "files": [sha(b"x"), 7], "code": "data"}]))
         self.stopped(self.plan(forget=[{**gem, "files": [sha(b"x")]}]))
         self.stopped(self.plan(add=[self.add(name=f"n{i}", data=png(fill=i)) for i in range(21)]))
         self.assertIn("more than one run may do", self.stopped(self.plan(add=[self.add(name=f"n{i}", data=png(fill=i)) for i in range(21)])))
@@ -547,7 +630,11 @@ class PlanOnNobodysWord(Repo):
     def test_the_list_itself_is_read_like_anything_else(self):
         good = self.pipeline()
         made = good["made"][0]
-        for bad in ("not json", "[]", {**good, "format": 2}, {**good, "extra": 1}, {**good, "made": [made, made]},
+        for bad in ("not json", "[]", {**good, "format": 3}, {**good, "format": True}, {**good, "extra": 1}, {**good, "made": [made, made]},
+                    {**good, "made": [{**made, "kind": "model"}]}, {**good, "format": 2, "made": [{**made, "kind": "model"}]},
+                    {**good, "made": [{**made, "source": {"texture": "0" * 64, "texture-2": "0" * 64}}]},
+                    {**good, "made": [{**made, "source": {"model": "0" * 64}}]}, {**good, "made": [{**made, "source": ["0" * 64]}]},
+                    {**good, "refused": [{"folder": "luca", "set": "items", "name": "r", "files": ["0" * 64, "1" * 64], "code": "data", "at": NOW}]},
                     {**good, "made": [{**made, "folder": "minecraft"}]}, {**good, "made": [{**made, "name": "../x"}]},
                     {**good, "made": [{**made, "paths": {"pack.mcmeta": "0" * 64}}]},
                     {**good, "made": [{**made, "paths": {**made["paths"], "pack.mcmeta": "0" * 64}}]},
@@ -560,6 +647,8 @@ class PlanOnNobodysWord(Repo):
             with self.assertRaises(pu.Stop):
                 pu.make_plan(self.root, self.head(), [], {})
         (self.root / pu.PIPELINE).write_text(json.dumps(good))
+        pu.load_pipeline(self.root)
+        (self.root / pu.PIPELINE).write_text(json.dumps({**good, "format": 2}))     # "there may be a model", no more
         pu.load_pipeline(self.root)
 
 
@@ -784,18 +873,19 @@ class ThreeJobs(Fetch):
         self.serve([entry(name="good", data=good), entry(name="bad", data=bad)], [good, bad])
         code, fetched, said = self.job("fetch", {"EXPORT_BASE": self.base})
         self.assertEqual((code, fetched["note"]), (0, "2 wanted, 2 fetched"), said)
-        self.assertEqual(set(fetched), {"wanted", "note", "files1", "files2", "files3"})
-        code, checked, said = self.job("check", {"WANTED": fetched["wanted"], **{f"FILES{i}": fetched[f"files{i}"] for i in (1, 2, 3)}})
+        self.assertEqual(set(fetched), {"wanted1", "wanted2", "note", "files1", "files2", "files3"})
+        wanted = {f"WANTED{i}": fetched[f"wanted{i}"] for i in (1, 2)}
+        code, checked, said = self.job("check", {**wanted, **{f"FILES{i}": fetched[f"files{i}"] for i in (1, 2, 3)}})
         self.assertEqual((code, checked["todo"]), (0, "yes"), said)
         self.assertEqual(checked["note"], "1 to add or replace, 0 to remove, 1 refused, 0 refusals forgotten")
         self.assertIn("refused: luca:bad — size", said)
         plan = {f"PLAN{i}": checked[f"plan{i}"] for i in (1, 2, 3, 4)}
         code, out, said = self.job("apply", plan)                                   # without the fetch job's list: nothing
         self.assertEqual((code, "the wanted set" in out["stop"]), (1, True), said)
-        code, out, said = self.job("apply", {**plan, "WANTED": '{"format":1,"uploads":[]}'})
+        code, out, said = self.job("apply", {**plan, "WANTED1": '{"format":1,"uploads":[]}'})
         self.assertEqual((code, "does not name" in out["stop"]), (1, True), said)
         self.assertEqual(self.git("status", "--porcelain"), "")
-        code, applied, said = self.job("apply", {**plan, "WANTED": fetched["wanted"]})
+        code, applied, said = self.job("apply", {**plan, **wanted})
         self.assertEqual((code, applied["pack"], applied["anything"]), (0, "yes", "yes"), said)
         self.assertEqual(applied["title"], "Pack uploads: +luca:good, refused luca:bad (size)")
         self.assertTrue(applied["title"].isascii())
@@ -806,7 +896,8 @@ class ThreeJobs(Fetch):
         # the next hour: the same list, nothing to do
         code, fetched, said = self.job("fetch", {"EXPORT_BASE": self.base})
         self.assertEqual(fetched["note"], "2 wanted, 0 fetched")
-        code, checked, said = self.job("check", {"WANTED": fetched["wanted"], **{f"FILES{i}": fetched[f"files{i}"] for i in (1, 2, 3)}})
+        code, checked, said = self.job("check", {"WANTED1": fetched["wanted1"], "WANTED2": fetched["wanted2"],
+                                                 **{f"FILES{i}": fetched[f"files{i}"] for i in (1, 2, 3)}})
         self.assertEqual((code, checked["todo"]), (0, "no"), said)
 
     def test_a_job_that_stops_says_why_and_fails(self):
@@ -815,12 +906,12 @@ class ThreeJobs(Fetch):
         self.assertEqual(code, 1)
         self.assertIn("HTTP 403", out["stop"])
         for files in ("not json", "[" * 50_000):
-            code, out, said = self.job("check", {"WANTED": '{"format":1,"uploads":[]}', "FILES1": files[:pu.CHUNK]})
+            code, out, said = self.job("check", {"WANTED1": '{"format":1,"uploads":[]}', "FILES1": files[:pu.CHUNK]})
             self.assertEqual(code, 1)
             self.assertIn("cannot be read", out["stop"])
             self.assertNotIn("Traceback", said)
-        for plan in ("", "not json", json.dumps({"format": 1, "base": "0" * 40, "add": [], "remove": [], "refuse": [], "forget": []})):
-            code, out, said = self.job("apply", {"PLAN1": plan, "WANTED": '{"format":1,"uploads":[]}'})
+        for plan in ("", "not json", json.dumps({"format": pu.PLAN_FORMAT, "base": "0" * 40, "add": [], "remove": [], "refuse": [], "forget": []})):
+            code, out, said = self.job("apply", {"PLAN1": plan, "WANTED1": '{"format":1,"uploads":[]}'})
             self.assertEqual(code, 1, plan)
             self.assertIn("stop", out)
         self.assertEqual(self.git("status", "--porcelain"), "")
@@ -848,8 +939,8 @@ class ThreeJobs(Fetch):
             self.assertIn("cannot be read", str(c.exception))
             (self.root / pu.PIPELINE).unlink()
             out = Path(self.tmp.name) / "main.out"
-            for job, env, word in (("check", {"WANTED": empty, "FILES1": "[[["}, "cannot be read"),
-                                   ("apply", {"WANTED": empty, "PLAN1": "[[["}, "not JSON")):
+            for job, env, word in (("check", {"WANTED1": empty, "FILES1": "[[["}, "cannot be read"),
+                                   ("apply", {"WANTED1": empty, "PLAN1": "[[["}, "not JSON")):
                 out.write_text("")
                 with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), \
                         mock.patch.object(pu.Path, "cwd", return_value=self.root), mock.patch.object(pu.sys, "stderr"):
@@ -869,8 +960,368 @@ class ThreeJobs(Fetch):
         # the most one run carries fits the pieces it has
         most = json.dumps({"0" * 64: "A" * (pu.MAX_RUN_BYTES * 4 // 3 + 4)})
         self.assertLessEqual(len(most) + 20 * 80, pu.CHUNK * pu.FILES_CHUNKS)
-        self.assertLessEqual(len(most) + 20 * 200 + pu.MAX_UPLOADS * 160, pu.CHUNK * pu.PLAN_CHUNKS)
         self.assertLess(pu.CHUNK, 128 * 1024 - 64)                                   # one environment variable
+        # … and what one job hands the next is under the megabyte a job's outputs have (counted as UTF-16)
+        for pieces in (pu.WANTED_CHUNKS + pu.FILES_CHUNKS, pu.PLAN_CHUNKS):
+            self.assertLess((pu.CHUNK * pieces + 2_000) * 2, 1024 * 1024)
+        self.assertEqual((pu.WANTED_CHUNKS, pu.FILES_CHUNKS, pu.PLAN_CHUNKS), (2, 3, 4))
+
+
+class Models(Repo):
+    """A 3D model with its textures: taken only as the website's normal form, written as
+    the bytes that came, and gone again without a trace."""
+
+    def test_a_model_comes_is_replaced_changes_its_kind_and_goes(self):
+        one, two, three = png(32, fill=1), png(64, fill=2), png(16, fill=3)
+        first = model("luca", "mace", 2)
+        plan, done = self.run_once([mentry(data=first, textures=[one, two])], [first, one, two])
+        self.assertEqual((len(plan["add"]), done["pack"], done["lines"]), (1, True, ["+ luca:mace"]))
+        tree = self.tree()
+        self.assertEqual(tree["assets/luca/models/item/u/mace.json"], first)        # the bytes that came, not a copy made here
+        self.assertEqual((tree["assets/luca/textures/item/u/mace.png"], tree["assets/luca/textures/item/u/mace-2.png"]), (one, two))
+        self.assertEqual(json.loads(tree["assets/luca/items/mace.json"]), {"model": {"type": "minecraft:model", "model": "luca:item/u/mace"}})
+        self.assertEqual(json.loads(first)["textures"], {"0": "luca:item/u/mace", "1": "luca:item/u/mace-2"})
+        (made,) = self.pipeline()["made"]
+        self.assertEqual((self.pipeline()["format"], made["kind"]), (2, "model"))
+        self.assertEqual(made["source"], {"model": sha(first), "texture": sha(one), "texture-2": sha(two)})
+        self.assertEqual(made["paths"], {p: sha(tree[p]) for p in pu.paths_of("luca", "mace", "model", 2).values()})
+        self.assertEqual(len(made["paths"]), 4)
+        for path, data in self.by_hand.items():
+            self.assertEqual(tree[path], data, path)
+        # this pipeline's list says format 2 while a model is in it; the same list calling itself 1 is not read
+        text = (self.root / pu.PIPELINE).read_text()
+        (self.root / pu.PIPELINE).write_text(text.replace('"format": 2', '"format": 1'))
+        with self.assertRaises(pu.Stop) as c:
+            pu.load_pipeline(self.root)
+        self.assertIn("a 3D model in a list of format 1", str(c.exception))
+        (self.root / pu.PIPELINE).write_text(text)
+        # the same list again: nothing to do
+        plan, done = self.run_once([mentry(data=first, textures=[one, two])], [])
+        self.assertEqual((plan["add"], plan["remove"], done["anything"]), ([], [], False))
+        # a new version with one texture: the second texture's file goes with it
+        second = model("luca", "mace", 1, boxes=2)
+        plan, done = self.run_once([mentry(data=second, textures=[three])], [second, three])
+        self.assertEqual(done["lines"], ["~ luca:mace"])
+        tree = self.tree()
+        self.assertNotIn("assets/luca/textures/item/u/mace-2.png", tree)
+        self.assertEqual((tree["assets/luca/models/item/u/mace.json"], tree["assets/luca/textures/item/u/mace.png"]), (second, three))
+        # only a texture changed: a new version too — and the run needs every file of it (the fetch job brings them all)
+        plan, done = self.run_once([mentry(data=second, textures=[one])], [one])
+        self.assertEqual((plan["add"], done["anything"]), ([], False))
+        plan, done = self.run_once([mentry(data=second, textures=[one])], [second, one])
+        self.assertEqual((done["lines"], self.tree()["assets/luca/textures/item/u/mace.png"]), (["~ luca:mace"], one))
+        # the same name as a flat texture: the model made here takes the uploaded one's place, and the list is of format 1 again
+        plan, done = self.run_once([entry("luca", "mace", two)], [two])
+        self.assertEqual(done["lines"], ["~ luca:mace"])
+        self.assertEqual(json.loads(self.tree()["assets/luca/models/item/u/mace.json"]),
+                         {"parent": "minecraft:item/generated", "textures": {"layer0": "luca:item/u/mace"}})
+        self.assertEqual((self.pipeline()["format"], self.pipeline()["made"][0]["kind"]), (1, "flat"))
+        # … and a 3D model again, with four textures
+        four = [png(fill=10 + i) for i in range(4)]
+        third = model("luca", "mace", 4)
+        plan, done = self.run_once([mentry(data=third, textures=four)], [third, *four])
+        self.assertEqual(sorted(p for p in self.tree() if "/u/" in p),
+                         ["assets/luca/models/item/u/mace.json", "assets/luca/textures/item/u/mace-2.png",
+                          "assets/luca/textures/item/u/mace-3.png", "assets/luca/textures/item/u/mace-4.png",
+                          "assets/luca/textures/item/u/mace.png"])
+        # deleted on the website: everything of it goes
+        plan, done = self.run_once([], [])
+        self.assertEqual((done["lines"], done["pack"]), (["- luca:mace"], True))
+        self.assertEqual(set(self.tree()), set(self.by_hand) | {pu.PIPELINE})
+        self.assertEqual(self.pipeline(), {"format": 1, "made": [], "refused": []})
+
+    def refused(self, data: bytes, textures=None, name="mace", count=None) -> str:
+        """The code with which one model upload is refused — and the run goes on beside it."""
+        textures = [png(32, fill=7)] if textures is None else textures
+        good = png(fill=99)
+        e = mentry("luca", name, data, textures)
+        plan, done = self.run_once([e, entry("pond", "ok", good)], [data, *textures, good])
+        self.assertEqual(done["lines"][0], "+ pond:ok")
+        (refusal,) = [r for r in self.pipeline()["refused"] if r["name"] == name]
+        self.assertEqual(refusal["files"], [f["sha256"] for f in e["files"]])     # the whole upload, every file of it
+        self.assertFalse([p for p in self.tree() if f"/{name}" in p and p.startswith("assets/luca")])
+        self.run_once([], [], {"ALLOW_MORE": "true"})
+        return refusal["code"]
+
+    def test_a_model_that_is_not_the_normal_form_itself_is_refused_and_the_run_goes_on(self):
+        good = model()
+        as_object = json.loads(good)
+        spelled = lambda change: pm.text(change(json.loads(good)))                  # noqa: E731 — written by the rules, but not shaped by them
+        self.assertEqual(self.refused(json.dumps(as_object, indent=2).encode() + b"\n"), "model-form")
+        self.assertEqual(self.refused(good.rstrip(b"\n")), "model-form")
+        self.assertEqual(self.refused(spelled(lambda m: {"credit": "me", **m})), "model-form")
+        self.assertEqual(self.refused(spelled(lambda m: {"parent": "minecraft:item/handheld", **m})), "model-form")
+        self.assertEqual(self.refused(spelled(lambda m: {**m, "elements": [{**m["elements"][0], "name": "box"}]})), "model-form")
+        self.assertEqual(self.refused(spelled(lambda m: {**m, "textures": {"0": "minecraft:item/diamond"}})), "model-textures")
+        self.assertEqual(self.refused(spelled(lambda m: {**m, "textures": {"0": "luca:item/u/other"}})), "model-textures")
+        self.assertEqual(self.refused(spelled(lambda m: {**m, "textures": {"0": "pond:item/u/mace"}})), "model-textures")
+        self.assertEqual(self.refused(spelled(lambda m: {**m, "elements": [{**m["elements"][0], "from": [0, 0, 32.5]}]})), "model-limits")
+        self.assertEqual(self.refused(spelled(lambda m: {**m, "elements": m["elements"] * 257})), "model-limits")
+        self.assertEqual(self.refused(b"this is no JSON\n"), "model-json")
+        self.assertEqual(self.refused(b'{"textures":{"0":"luca:item/u/mace"},"textures":{},"elements":[]}\n'), "model-json")
+        self.assertEqual(self.refused(b"[" * 100_000), "model-json")                 # nested too deep: a refusal, and the run goes on
+        self.assertEqual(self.refused(png()), "model-json")                         # a picture where the model belongs
+        # its textures are part of it: a model names exactly as many as came, and each is a texture
+        self.assertEqual(self.refused(model(textures=2)), "model-textures")         # names a second texture, one came
+        self.assertEqual(self.refused(good, [png(fill=1), png(fill=2)]), "model-textures")      # two came, it names one
+        self.assertEqual(self.refused(good, [png(48)]), "size")
+        self.assertEqual(self.refused(model(textures=2), [png(fill=1), png(data=b"no stream")]), "data")
+        self.assertEqual(self.refused(model(textures=2), [png(fill=1), good]), "not-png")      # a model where a texture belongs
+        # another upload's model, under this name: it names that upload's textures, not its own
+        self.assertEqual(self.refused(model("luca", "sword")), "model-textures")
+        self.assertEqual(self.refused(model("pond", "mace")), "model-textures")
+        # and the good one is taken
+        plan, done = self.run_once([mentry(data=good)], [good, png(32, fill=7)])
+        self.assertEqual(done["lines"], ["+ luca:mace"])
+
+    def test_a_refused_model_is_judged_once_and_a_new_version_anew(self):
+        bad, t = model(textures=2), png(fill=1)
+        e = mentry(data=bad, textures=[t])
+        plan, done = self.run_once([e], [bad, t])
+        self.assertEqual(done["lines"], ["x luca:mace (model-textures)"])
+        self.assertEqual(self.pipeline()["format"], 2)                             # the refusal of a model: two files
+        plan, done = self.run_once([e], [bad, t])
+        self.assertEqual((plan["refuse"], plan["forget"], done["anything"]), ([], [], False))
+        # the website wants the same model with another texture now, and that run did not fetch it: the refusal
+        # was of other files than these, and is forgotten at once
+        t9 = png(fill=9)
+        plan, done = self.run_once([mentry(data=bad, textures=[t9])], [])
+        self.assertEqual((len(plan["forget"]), self.pipeline()["refused"]), (1, []))
+        self.run_once([e], [bad, t])
+        self.assertEqual(len(self.pipeline()["refused"]), 1)
+        # the same model with another texture is another upload: judged anew
+        t2 = png(fill=2)
+        plan, done = self.run_once([mentry(data=bad, textures=[t2])], [bad, t2])
+        self.assertEqual(len(self.pipeline()["refused"]), 1)
+        self.assertEqual(self.pipeline()["refused"][0]["files"], [sha(bad), sha(t2)])
+        # a good version: taken, and the refusal goes
+        good = model()
+        plan, done = self.run_once([mentry(data=good, textures=[t2])], [good, t2])
+        self.assertEqual((done["lines"], self.pipeline()["refused"]), (["+ luca:mace"], []))
+
+    def test_a_model_s_names_in_the_pack_are_taken_by_nobody(self):
+        data, t, t2 = model(textures=2), png(fill=1), png(fill=2)
+        (self.root / "assets/luca/textures/item/u").mkdir(parents=True)
+        (self.root / "assets/luca/textures/item/u/mace-2.png").write_bytes(b"by hand")
+        self.commit("a file by hand where a model's second texture would lie")
+        plan, done = self.run_once([mentry(data=data, textures=[t, t2])], [data, t, t2])
+        self.assertEqual(done["lines"], ["x luca:mace (name-taken)"])
+        self.assertEqual((self.root / "assets/luca/textures/item/u/mace-2.png").read_bytes(), b"by hand")
+        # … also for a new version that grows into it: a flat texture first, then a model with two
+        (self.root / "assets/luca/textures/item/u/mace-2.png").unlink()
+        self.commit("gone")
+        self.run_once([], [])
+        self.run_once([entry("luca", "mace", t)], [t])
+        (self.root / "assets/luca/textures/item/u/mace-2.png").write_bytes(b"by hand, later")
+        self.commit("by hand again")
+        plan, done = self.run_once([mentry(data=data, textures=[t, t2])], [data, t, t2])
+        self.assertEqual(done["lines"], ["x luca:mace (name-taken)"])
+        self.assertEqual(self.tree()["assets/luca/textures/item/u/mace.png"], t)    # the flat upload stays what it was
+        # an upload's name never is another upload's texture: "-" is in no name
+        self.assertEqual(sorted(pu.paths_of("luca", "mace", "model", 4).values())[-4:],
+                         ["assets/luca/textures/item/u/mace-2.png", "assets/luca/textures/item/u/mace-3.png",
+                          "assets/luca/textures/item/u/mace-4.png", "assets/luca/textures/item/u/mace.png"])
+        self.assertFalse(pu.NAME_RE.fullmatch("mace-2"))
+        for kind in ("sheet", "", None, 1, ["flat"], "Model", "model\n"):
+            with self.assertRaises(pu.Stop):
+                pu.judge_names("luca", "items", "mace", kind)
+        for kind, textures in (("flat", 2), ("flat", 0), ("model", 0), ("model", 5), ("sheet", 1), ("model", True), ("model", "2")):
+            with self.assertRaises(pu.Stop):
+                pu.roles_of(kind, textures)
+
+    def test_the_plan_is_bounded_by_what_one_job_hands_the_next(self):
+        """An upload that would make the plan longer than its pieces waits; nothing stops.
+        (Six refusals of five files each and the largest model: a plan of text.)"""
+        t = png(fill=1)
+        small, big = model("luca", "small"), model("luca", "big", boxes=256)
+        wanted = pu.parse_wanted(listing(mentry("luca", "big", big, [t]), mentry("luca", "small", small, [t])))
+        files = {sha(d): d for d in (small, big, t)}
+        left: list[str] = []
+        self.assertGreater(len(base64.b64encode(big)), 20_000)
+        with mock.patch.object(pu, "PLAN_CHUNKS", 1), mock.patch.object(pu, "CHUNK", 20_000):
+            plan = pu.make_plan(self.root, self.head(), wanted, files, None, left)
+            self.assertEqual(([pu.label(pu.key_of(a)) for a in plan["add"]], left), (["luca:small"], ["luca:big"]))
+            pu.chunks(json.dumps(plan, separators=(",", ":"), ensure_ascii=True), 1, "the plan")       # it fits
+        plan = pu.make_plan(self.root, self.head(), wanted, files)
+        self.assertEqual(len(plan["add"]), 2)
+
+
+class ModelPlansOnNobodysWord(PlanOnNobodysWord):
+    """The job that can write reads no model: a model is bytes with a SHA-256 to it. What
+    holds them is the list the fetch job judged."""
+
+    def test_a_model_as_the_plan_carries_it(self):
+        add = self.madd()
+        done = pu.apply_plan(self.root, self.plan(add=[add]), self.head(), NOW, self.listed(self.plan(add=[add])))
+        self.assertEqual(done["lines"], ["+ luca:mace"])
+        self.before = self.commit("a model") and self.tree()
+        m, t = self.madd()["files"]
+        other = png(fill=3)
+        fake = {"role": "texture", "sha256": sha(other), "b64": base64.b64encode(other).decode()}
+        for files in ([t], [m], [t, m], [m, t, t], [m, t, {**fake, "role": "texture-3"}], [m, m, t], [m, {**t, "role": "normal"}],
+                      [m, t, {**fake, "role": "texture-2", "path": "pack.mcmeta"}], [], "all", [m, None]):
+            self.stopped(self.plan(add=[{**self.madd(name="new"), "files": files}]))
+        self.stopped(self.plan(add=[{**self.madd(name="new"), "kind": "flat"}]))
+        self.stopped(self.plan(add=[{**self.add(name="new"), "kind": "model"}]))
+        # a texture that does not begin as one; a model larger than a model may be
+        junk = b"#!/bin/sh\nrm -rf /\n"
+        self.stopped(self.plan(add=[self.madd(name="new", textures=[junk])]))
+        self.stopped(self.plan(add=[self.madd(name="new", data=b"x" * (pu.MAX_MODEL + 1))]))
+        self.stopped(self.plan(add=[self.madd(name="new", textures=[png() + bytes(pu.MAX_FILE)])]))
+        # each file within its limit and the upload beyond its own
+        heavy = [pu.PNG_SIGNATURE + bytes([i]) * 40_000 for i in range(4)]
+        self.assertIn("larger than one upload", self.stopped(self.plan(add=[self.madd(name="new", data=b"x" * 100_000, textures=heavy)])))
+
+    def test_a_new_version_does_not_grow_over_a_file_made_by_hand(self):
+        """luca:gem is this pipeline's, a flat texture. A plan makes it a model with two
+        textures — and where the second would lie, a file made by hand lies."""
+        (self.root / "assets/luca/textures/item/u/gem-2.png").write_bytes(b"by hand")
+        self.before = self.commit("by hand, beside an upload") and self.tree()
+        grown = self.madd(name="gem", textures=[png(fill=1), png(fill=2)])
+        self.assertIn("not this pipeline's", self.stopped(self.plan(add=[grown])))
+        self.assertEqual((self.root / "assets/luca/textures/item/u/gem-2.png").read_bytes(), b"by hand")
+
+    def test_the_list_holds_a_model_s_bytes_role_by_role(self):
+        add = self.madd(name="new")
+        m, t = (f["sha256"] for f in add["files"])
+        key = ("luca", "items", "new")
+        self.assertIn("does not name", self.stopped(self.plan(add=[add]), wanted=self.listed()))
+        self.assertIn("does not name", self.stopped(self.plan(add=[add]), wanted=self.listed(None, (key, [m, sha(b"other")]))))
+        self.assertIn("does not name", self.stopped(self.plan(add=[add]), wanted=self.listed(None, (key, [sha(b"other"), t]))))
+        self.assertIn("does not name", self.stopped(self.plan(add=[add]), wanted=self.listed(None, (key, [t]))))    # listed as a flat texture
+        self.assertIn("does not name", self.stopped(self.plan(add=[add]), wanted=self.listed(None, (key, [m, t, t]))))
+        # the refusal of a model names all its files, in their order
+        refusal = {"folder": "luca", "set": "items", "name": "new", "files": [m, t], "code": "model-form"}
+        self.assertIn("does not name", self.stopped(self.plan(refuse=[{**refusal, "files": [t, m]}]), wanted=self.listed(None, (key, [m, t]))))
+        self.assertIn("does not name", self.stopped(self.plan(refuse=[{**refusal, "files": [m]}]), wanted=self.listed(None, (key, [m, t]))))
+        done = pu.apply_plan(self.root, self.plan(refuse=[refusal]), self.head(), NOW, self.listed(None, (key, [m, t])))
+        self.assertEqual(done["lines"], ["x luca:new (model-form)"])
+
+    def test_this_job_parses_no_model(self):
+        """The check job is where a model is read. Here its bytes are written as they are —
+        if the list names them — and tools/pack_model.py is not asked."""
+        raw = b"\x00 whatever the list names \xff"
+        add = self.madd(name="new", data=raw)
+        with mock.patch.object(pu.pack_model, "check", side_effect=AssertionError("the apply job read a model")), \
+                mock.patch.object(pu.pack_model, "parse", side_effect=AssertionError("the apply job read a model")), \
+                mock.patch.object(pu, "check_png", side_effect=AssertionError("the apply job read a picture")):
+            done = pu.apply_plan(self.root, self.plan(add=[add]), self.head(), NOW, self.listed(self.plan(add=[add])))
+        self.assertEqual(done["lines"], ["+ luca:new"])
+        self.assertEqual((self.root / "assets/luca/models/item/u/new.json").read_bytes(), raw)
+
+    def test_an_upload_at_its_caps_is_handed_on_whole(self):
+        """196,608 bytes — a model of 128 KiB and textures of 64 KiB together — fit one
+        run's bytes, the fetch job's three pieces and the plan's four, alone."""
+        big_model = b"m" * pu.MAX_MODEL
+        textures = [pu.PNG_SIGNATURE + bytes([i]) * (16 * 1024 - 8) for i in range(4)]
+        self.assertEqual(len(big_model) + sum(len(t) for t in textures), pu.MAX_UPLOAD)
+        self.assertLessEqual(pu.MAX_UPLOAD, pu.MAX_RUN_BYTES)
+        add = self.madd(name="new", data=big_model, textures=textures)
+        carried = json.dumps({f["sha256"]: f["b64"] for f in add["files"]}, separators=(",", ":"))
+        self.assertEqual(len(pu.chunks(carried, pu.FILES_CHUNKS, "what was fetched")), 3)
+        plan = self.plan(add=[add], remove=[], forget=[])
+        text = json.dumps(plan, separators=(",", ":"), ensure_ascii=True)
+        self.assertLess(len(text), 270_000)
+        self.assertEqual("".join(pu.chunks(text, pu.PLAN_CHUNKS, "the plan")), text)
+        done = pu.apply_plan(self.root, json.loads(text), self.head(), NOW, self.listed(plan))
+        self.assertEqual(done["lines"], ["+ luca:new"])
+        # with a second upload in the same run that takes it beyond what a run carries: a stop
+        self.before = self.commit("at the caps") and self.tree()
+        rest = png() + bytes(pu.MAX_RUN_BYTES - pu.MAX_UPLOAD)
+        self.assertGreater(pu.MAX_UPLOAD + len(rest), pu.MAX_RUN_BYTES)
+        self.assertIn("more bytes", self.stopped(self.plan(add=[add, self.add(name="tiny", data=rest)])))
+
+
+class FetchModels(Fetch):
+    def test_an_upload_is_carried_whole_or_not_at_all(self):
+        m, t, t2 = model(textures=2), png(fill=1), png(fill=2)
+        e = mentry(data=m, textures=[t, t2])
+        self.serve([e], [m, t])                                                     # its second texture: 404
+        got = self.fetch()
+        self.assertEqual((got["files"], got["note"]), ({}, "1 wanted, 0 fetched, 1 left for the next run"))
+        self.serve([e], [m, t, t2])
+        got = self.fetch()
+        self.assertEqual((sorted(got["files"]), got["note"]), (sorted([sha(m), sha(t), sha(t2)]), "1 wanted, 3 fetched"))
+        # a file two uploads share is fetched once
+        self.serve([e, entry("pond", "flat", t)], [m, t, t2])
+        Website.seen = []
+        got = self.fetch()
+        self.assertEqual(len(got["files"]), 3)
+        self.assertEqual(len([p for p, _ in Website.seen if p.endswith(sha(t))]), 1)
+        # what the repository holds is not fetched again; a changed texture alone is
+        pu.apply_plan(self.root, pu.make_plan(self.root, self.head(), got["wanted"], got["files"]), self.head(), NOW, got["wanted"])
+        self.commit("both")
+        self.assertEqual(self.fetch()["files"], {})
+        t3 = png(fill=3)
+        self.serve([mentry(data=m, textures=[t, t3]), entry("pond", "flat", t)], [m, t, t3])
+        self.assertEqual(sorted(self.fetch()["files"]), sorted([sha(m), sha(t), sha(t3)]))
+
+    def test_each_file_by_its_role_s_limit_and_a_run_by_its_bytes(self):
+        big_model = b"m" * 100_000                                                  # more than a texture may be, and a model may
+        t = png(fill=1)
+        self.serve([mentry("luca", "a", big_model, [t])], [big_model, t])
+        self.assertEqual(len(self.fetch()["files"]), 2)
+        # two such uploads: the second waits for the next run — bytes, not a stop
+        other = b"n" * 100_000
+        self.serve([mentry("luca", "a", big_model, [t]), mentry("luca", "b", other, [t])], [big_model, other, t])
+        got = self.fetch()
+        self.assertEqual((sorted(got["files"]), got["note"]), (sorted([sha(big_model), sha(t)]), "2 wanted, 2 fetched, 1 left for the next run"))
+        # what this job hands on is counted as it will be written — with less room than there is, the second upload waits
+        small = [png(fill=i) for i in range(4)]
+        self.serve([mentry("luca", f"s{i}", textures=[d]) for i, d in enumerate(small)],
+                   [*small, *(model("luca", f"s{i}") for i in range(4))])
+        self.assertEqual(len(self.fetch()["files"]), 8)
+        with mock.patch.object(pu, "FILES_CHUNKS", 1), mock.patch.object(pu, "CHUNK", 900):
+            got = self.fetch()
+            self.assertEqual((len(got["files"]), got["note"]), (4, "4 wanted, 4 fetched, 2 left for the next run"))
+            carried = json.dumps({k: base64.b64encode(v).decode() for k, v in got["files"].items()}, separators=(",", ":"))
+            pu.chunks(carried, 1, "what was fetched")                               # it fits what it was counted for
+        # the website answers with more than the list said: no answer, a stop
+        self.serve([mentry("luca", "a", big_model, [t])], [t], **{f"/export/pack/v1/file-{sha(big_model)}": (200, b"m" * (pu.MAX_MODEL + 1))})
+        with self.assertRaises(pu.Stop):
+            self.fetch()
+
+
+class ThreeJobsModels(ThreeJobs):
+    def test_a_model_from_the_website_to_the_commit(self):
+        full = pm.text(pm.shape({"textures": {"0": "luca:item/u/mace", "particle": "#0"},
+                                 "elements": [{"from": [0, 0, 0], "to": [15.75, 16, 15.75],
+                                               "rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 22.5},
+                                               "faces": {side: {"texture": "#0", "uv": [0.25, 0.25, 15.75, 15.75]} for side in pm.DIRECTIONS}}]
+                                 * pm.MAX_ELEMENTS}, ["luca:item/u/mace", "luca:item/u/mace-2"][:1]))
+        self.assertGreater(len(full), 100_000)
+        sheet, bad = heavy(7), model("luca", "odd", 2)
+        flat = png(fill=1)
+        self.serve([mentry(data=full, textures=[sheet]), mentry("luca", "odd", bad, [flat]), entry("pond", "lily", flat)],
+                   [full, sheet, bad, flat])
+        code, fetched, said = self.job("fetch", {"EXPORT_BASE": self.base})
+        self.assertEqual((code, fetched["note"]), (0, "3 wanted, 4 fetched"), said)
+        self.assertIn('"format":2', fetched["wanted1"])
+        wanted = {f"WANTED{i}": fetched[f"wanted{i}"] for i in (1, 2)}
+        code, checked, said = self.job("check", {**wanted, **{f"FILES{i}": fetched[f"files{i}"] for i in (1, 2, 3)}})
+        self.assertEqual((code, checked["todo"]), (0, "yes"), said)
+        self.assertEqual(checked["note"], "2 to add or replace, 0 to remove, 1 refused, 0 refusals forgotten")
+        self.assertIn("refused: luca:odd — model-textures", said)
+        code, applied, said = self.job("apply", {**wanted, **{f"PLAN{i}": checked[f"plan{i}"] for i in (1, 2, 3, 4)}})
+        self.assertEqual((code, applied["pack"]), (0, "yes"), said)
+        self.assertEqual(applied["title"], "Pack uploads: +luca:mace, +pond:lily, refused luca:odd (model-textures)")
+        changed = sorted(line[3:] for line in self.git("status", "--porcelain", "--untracked-files=all").splitlines())
+        self.assertEqual(changed, ["assets/luca/items/mace.json", "assets/luca/models/item/u/mace.json", "assets/luca/textures/item/u/mace.png",
+                                   "assets/pond/items/lily.json", "assets/pond/models/item/u/lily.json", "assets/pond/textures/item/u/lily.png",
+                                   "pipeline/uploads.json"])
+        self.assertEqual((self.root / "assets/luca/models/item/u/mace.json").read_bytes(), full)
+        self.commit(applied["title"])
+        code, fetched, said = self.job("fetch", {"EXPORT_BASE": self.base})
+        self.assertEqual(fetched["note"], "3 wanted, 0 fetched")
+
+    def test_what_a_website_from_before_3d_models_would_send_stops_the_run(self):
+        t = png(fill=1)
+        before = {"format": 1, "uploads": [{"folder": "luca", "set": "items", "name": "mace", "kind": "model",
+                                            "files": [{"role": "texture", "sha256": sha(t), "size": len(t)}]}]}
+        self.serve([], [], **{"/export/pack/v1/wanted": (200, json.dumps(before).encode())})
+        code, out, said = self.job("fetch", {"EXPORT_BASE": self.base})
+        self.assertEqual(code, 1)
+        self.assertIn("a 3D model in a list of format 1", out["stop"])
 
 
 if __name__ == "__main__":
