@@ -169,10 +169,28 @@ def mentry(folder="luca", name="mace", data=None, textures=None, **change) -> di
     return e
 
 
+def wide(blocks=(2, 3), per=16, colour=2, fill=0) -> bytes:
+    """A painting's picture as the website stores one: blocks wide and high, `per` pixels a block."""
+    w, h = blocks[0] * per, blocks[1] * per
+    row = (w * pu.CHANNELS[colour] * 8 + 7) // 8
+    stream = zlib.compress(b"".join(b"\x00" + bytes([fill]) * row for _ in range(h)))
+    return pu.PNG_SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, colour, 0, 0, 0)) + chunk(b"IDAT", stream) + chunk(b"IEND")
+
+
+def pentry(folder="luca", name="cat", data=None, blocks=(2, 3), **change) -> dict:
+    """A painting in the website's list: its picture, and how many blocks wide and high it hangs."""
+    data = wide(blocks) if data is None else data
+    e = {"folder": folder, "set": "paintings", "name": name, "kind": "painting", "width": blocks[0], "height": blocks[1],
+         "files": [{"role": "texture", "sha256": sha(data), "size": len(data)}]}
+    e.update(change)
+    return e
+
+
 def listing(*entries, **change) -> str:
-    """The list as the website sends it: format 2 only while a 3D model is in it."""
-    two = any(isinstance(e, dict) and e.get("kind") == "model" for e in entries)
-    return json.dumps({"format": 2 if two else 1, "uploads": list(entries), **change})
+    """The list as the website sends it: format 3 only while a painting is in it, 2 only
+    while a 3D model is."""
+    kinds = [e.get("kind") for e in entries if isinstance(e, dict)]
+    return json.dumps({"format": 3 if "painting" in kinds else 2 if "model" in kinds else 1, "uploads": list(entries), **change})
 
 
 class Wanted(unittest.TestCase):
@@ -191,7 +209,7 @@ class Wanted(unittest.TestCase):
     def test_anything_else_stops_the_run(self):
         e = entry()
         f = e["files"][0]
-        for bad in ("", "not json", "[]", '{"format":1}', listing(e, more=1), listing(e, format=3), listing(e, format=0),
+        for bad in ("", "not json", "[]", '{"format":1}', listing(e, more=1), listing(e, format=4), listing(e, format=0),
                     listing(e, format=True), listing(e, format="2"),
                     json.dumps({"format": 1, "uploads": {}}), listing(*[entry(name=f"n{i}") for i in range(301)]),
                     listing({**e, "uploader": "someone"}), listing({k: v for k, v in e.items() if k != "kind"}),
@@ -519,7 +537,7 @@ class PlanOnNobodysWord(Repo):
     def test_its_shape(self):
         good = self.plan()
         for bad in ([], "x", None, {k: v for k, v in good.items() if k != "forget"}, {**good, "run": "rm -rf"},
-                    {**good, "format": 1}, {**good, "format": 3}, {**good, "format": True}, {**good, "format": 2.0},
+                    {**good, "format": 1}, {**good, "format": 2}, {**good, "format": 4}, {**good, "format": True}, {**good, "format": 3.0},
                     {**good, "base": "0" * 40}, {**good, "base": self.head() + "\n"},
                     {**good, "base": None}, {**good, "add": {}}, {**good, "remove": "all"}):
             self.stopped(bad)
@@ -630,7 +648,7 @@ class PlanOnNobodysWord(Repo):
     def test_the_list_itself_is_read_like_anything_else(self):
         good = self.pipeline()
         made = good["made"][0]
-        for bad in ("not json", "[]", {**good, "format": 3}, {**good, "format": True}, {**good, "extra": 1}, {**good, "made": [made, made]},
+        for bad in ("not json", "[]", {**good, "format": 4}, {**good, "format": True}, {**good, "extra": 1}, {**good, "made": [made, made]},
                     {**good, "made": [{**made, "kind": "model"}]}, {**good, "format": 2, "made": [{**made, "kind": "model"}]},
                     {**good, "made": [{**made, "source": {"texture": "0" * 64, "texture-2": "0" * 64}}]},
                     {**good, "made": [{**made, "source": {"model": "0" * 64}}]}, {**good, "made": [{**made, "source": ["0" * 64]}]},
@@ -650,6 +668,187 @@ class PlanOnNobodysWord(Repo):
         pu.load_pipeline(self.root)
         (self.root / pu.PIPELINE).write_text(json.dumps({**good, "format": 2}))     # "there may be a model", no more
         pu.load_pipeline(self.root)
+
+
+class Paintings(Repo):
+    """The third kind of upload: a painting's picture, under its size in blocks."""
+
+    def stop(self, text: str) -> str:
+        with self.assertRaises(pu.Stop) as c:
+            pu.parse_wanted(text)
+        return str(c.exception)
+
+    def test_a_painting_in_the_list(self):
+        p = pentry()
+        got = pu.parse_wanted(listing(entry(), p, mentry()))
+        self.assertEqual([(w["set"], w["kind"]) for w in got], [("items", "flat"), ("items", "model"), ("paintings", "painting")])
+        self.assertEqual((got[2]["width"], got[2]["height"]), (2, 3))
+        self.assertEqual(json.loads(pu.wanted_text(got))["format"], 3)
+        self.assertEqual(pu.parse_wanted(pu.wanted_text(got)), got)
+        self.assertEqual(json.loads(pu.wanted_text(got[:2]))["format"], 2)              # without it: what it was before
+        self.assertEqual(pu.label(pu.key_of(got[2])), "luca:cat (painting)")
+        # an item and a painting can share a name: the two sets have their names apart
+        both = pu.parse_wanted(listing(entry(name="cat"), p))
+        self.assertEqual(len({pu.key_of(w) for w in both}), 2)
+        self.assertEqual(pu.paths_of("luca", "cat", "painting", 1, (2, 3)), {"texture": "assets/luca/textures/painting/u/2x3/cat.png"})
+
+    def test_a_list_that_is_not_of_its_form_stops_the_run(self):
+        p = pentry()
+        f = p["files"][0]
+        self.assertIn("a painting in a list of format 2", self.stop(listing(p, format=2)))
+        self.assertIn("a painting in a list of format 1", self.stop(listing(p, format=1)))
+        # what a release of the website from before paintings sends: the kind, without the two numbers
+        old = {k: v for k, v in p.items() if k not in ("width", "height")}
+        self.assertIn("a painting in a list of format 1", self.stop(listing(old, format=1)))
+        self.stop(listing(old))
+        for bad in ({**p, "width": 0}, {**p, "width": 5}, {**p, "height": 17}, {**p, "width": "2"}, {**p, "width": True},
+                    {**p, "width": 2.0}, {**p, "height": None}, {k: v for k, v in p.items() if k != "height"},
+                    {**p, "set": "items"}, {**p, "depth": 1}, {**p, "files": [f, f]}, {**p, "files": [{**f, "role": "model"}]},
+                    {**p, "files": [{**f, "size": pu.MAX_PAINTING + 1}]}, {**p, "folder": "minecraft"}, {**p, "name": "nul"},
+                    {**entry(), "set": "paintings"}, {**entry(), "width": 1, "height": 1}, {**mentry(), "set": "paintings"}):
+            self.stop(listing(bad, format=3))
+        pu.parse_wanted(listing({**p, "files": [{**f, "size": pu.MAX_PAINTING}]}))
+        self.stop(listing(p, p))
+        self.assertLessEqual(pu.MAX_PAINTING, pu.MAX_RUN_BYTES)                         # one always fits a run
+        self.assertLessEqual(pu.MAX_PAINTING, pu.MAX_UPLOAD)                            # and is no larger than any other upload
+
+    def test_the_worst_list_is_still_the_models(self):
+        most = [pentry(folder="a" * 16, name=f"{i:03d}".replace("0", "z").rjust(24, "y"), blocks=(4, 4)) for i in range(pu.MAX_UPLOADS)]
+        for e in most:
+            e["files"][0]["size"] = pu.MAX_PAINTING
+        text = pu.wanted_text(pu.parse_wanted(listing(*most)))
+        self.assertLess(len(text), 100_000)                                             # 300 paintings: half of what 300 models are
+        self.assertLess(len(text), pu.MAX_LIST_CHARS)
+
+    def test_a_picture_fits_its_blocks_or_is_refused(self):
+        for blocks in ((1, 1), (2, 3), (4, 4), (4, 1), (1, 4)):
+            for per in (16, 32, 64):
+                facts = pu.check_png(wide(blocks, per), blocks)
+                self.assertEqual((facts["side"], facts["high"]), (blocks[0] * per, blocks[1] * per))
+        for data, blocks in ((wide((2, 3)), (3, 2)), (wide((2, 2)), (2, 1)), (wide((1, 1), 48), (1, 1)), (wide((1, 1), 8), (1, 1)),
+                             (wide((4, 4), 128), (4, 4)), (png(16), (2, 1)), (wide((3, 3), 16), (1, 1))):
+            with self.assertRaises(pu.Refused) as c:
+                pu.check_png(data, blocks)
+            self.assertEqual(c.exception.code, "size")
+        pu.check_png(wide((2, 2)), (1, 1))                                              # 32 by 32: one block at 32 pixels a block
+        with self.assertRaises(pu.Refused) as c:
+            pu.check_png(wide((2, 3)))                                                  # as an item's texture: not a square
+        self.assertEqual(c.exception.code, "size")
+        with self.assertRaises(pu.Refused) as c:
+            pu.check_png(wide((1, 1)) + bytes(pu.MAX_PAINTING), (1, 1))
+        self.assertEqual(c.exception.code, "too-large")
+        self.assertGreater(len(wide((4, 4), 64, colour=6)), 0)
+        # a small file that claims 256 by 256 unpacks to no more than the header says
+        bomb = zlib.compress(bytes(60_000_000), 9)
+        head = chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 6, 0, 0, 0))
+        with self.assertRaises(pu.Refused) as c:
+            pu.check_png(pu.PNG_SIGNATURE + head + chunk(b"IDAT", bomb) + chunk(b"IEND"), (4, 4))
+        self.assertEqual(c.exception.code, "data")
+
+    def test_a_painting_comes_changes_size_and_goes(self):
+        first = wide((2, 3))
+        plan, done = self.run_once([pentry(data=first)], [first])
+        self.assertEqual(done["lines"], ["+ luca:cat (painting)"])
+        self.assertEqual({k for k in self.tree() if k not in self.by_hand},
+                         {"assets/luca/textures/painting/u/2x3/cat.png", pu.PIPELINE})                # its picture, and nothing else
+        self.assertEqual(self.tree()["assets/luca/textures/painting/u/2x3/cat.png"], first)
+        made = self.pipeline()
+        self.assertEqual(made["format"], 3)
+        self.assertEqual({k: made["made"][0][k] for k in ("set", "kind", "width", "height")},
+                         {"set": "paintings", "kind": "painting", "width": 2, "height": 3})
+        self.assertEqual(self.run_once([pentry(data=first)], [first])[1]["lines"], [])                 # the same again: nothing
+        # another size: its picture lies elsewhere, and the one of before goes
+        second = wide((1, 1), 64)
+        plan, done = self.run_once([pentry(data=second, blocks=(1, 1))], [second])
+        self.assertEqual(done["lines"], ["~ luca:cat (painting)"])
+        self.assertEqual({k for k in self.tree() if k not in self.by_hand}, {"assets/luca/textures/painting/u/1x1/cat.png", pu.PIPELINE})
+        # an item of the same name beside it
+        gem = png(32)
+        self.run_once([pentry(data=second, blocks=(1, 1)), entry(name="cat", data=gem)], [gem])
+        self.assertIn("assets/luca/items/cat.json", self.tree())
+        self.assertIn("assets/luca/textures/painting/u/1x1/cat.png", self.tree())
+        # deleted on the site: the picture goes, the item stays; the list is what it was before paintings
+        plan, done = self.run_once([entry(name="cat", data=gem)], [])
+        self.assertEqual(done["lines"], ["- luca:cat (painting)"])
+        self.assertNotIn("assets/luca/textures/painting/u/1x1/cat.png", self.tree())
+        self.assertIn("assets/luca/items/cat.json", self.tree())
+        self.assertEqual(self.pipeline()["format"], 1)
+
+    def test_a_picture_that_is_none_is_refused_and_the_refusal_is_a_painting_s(self):
+        bad = wide((2, 2))                                                                    # not 2 by 3 blocks
+        plan, done = self.run_once([pentry(data=bad)], [bad])
+        self.assertEqual(done["lines"], ["x luca:cat (painting) (size)"])
+        listed = self.pipeline()
+        self.assertEqual((listed["format"], listed["refused"][0]["set"], listed["refused"][0]["code"]), (3, "paintings", "size"))
+        self.assertEqual({k for k in self.tree() if k not in self.by_hand}, {pu.PIPELINE})
+        self.assertEqual(self.run_once([pentry(data=bad)], [bad])[1]["lines"], [])                    # judged once
+
+    def test_a_name_the_pack_has_keeps_it(self):
+        for taken in ("assets/painting/textures/painting/logo.png",                                  # the pack's own, by hand
+                      "assets/painting/textures/painting/u/4x4/logo.png",                             # by hand, under another size
+                      "assets/painting/textures/painting/u/16x16/logo.png"):
+            (self.root / taken).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / taken).write_bytes(wide((1, 1)))
+            self.commit("by hand")
+            data = wide((2, 2))
+            plan, done = self.run_once([pentry("painting", "logo", data, (2, 2))], [data])
+            self.assertEqual(done["lines"], ["x painting:logo (painting) (name-taken)"], taken)
+            self.assertNotIn("assets/painting/textures/painting/u/2x2/logo.png", self.tree())
+            self.git("rm", "--quiet", taken)
+            (self.root / pu.PIPELINE).unlink()
+            self.commit("gone again")
+        data = wide((2, 2))
+        self.assertEqual(self.run_once([pentry("painting", "logo", data, (2, 2))], [data])[1]["lines"], ["+ painting:logo (painting)"])
+
+    def test_the_plan_on_nobodys_word(self):
+        data = wide((2, 3))
+        wanted = pu.parse_wanted(listing(pentry(data=data)))
+        plan = pu.make_plan(self.root, self.head(), wanted, {sha(data): data})
+        self.assertEqual((plan["format"], plan["add"][0]["width"], plan["add"][0]["height"]), (3, 2, 3))
+
+        def stopped(change) -> str:
+            bent = json.loads(json.dumps(plan))
+            change(bent)
+            with self.assertRaises(pu.Stop) as c:
+                pu.apply_plan(self.root, bent, self.head(), NOW, wanted)
+            self.assertEqual({k for k in self.tree() if k not in self.by_hand}, set())          # and nothing was written
+            return str(c.exception)
+        stopped(lambda b: b["add"][0].update(width=3))                          # other numbers than the list names
+        stopped(lambda b: b["add"][0].update(height=1))
+        stopped(lambda b: b["add"][0].pop("width"))
+        stopped(lambda b: b["add"][0].update(width=5))
+        stopped(lambda b: b["add"][0].update(set="items"))
+        stopped(lambda b: b["add"][0].update(kind="flat"))
+        stopped(lambda b: b.update(format=2))
+        stopped(lambda b: b["add"][0]["files"][0].update(b64=base64.b64encode(b"#!/bin/sh").decode()))
+        other = {"folder": "luca", "set": "paintings", "name": "dog"}
+        stopped(lambda b: b["remove"].append(other))                            # one this pipeline did not make
+        (self.root / "assets/luca/textures/painting").mkdir(parents=True)
+        (self.root / "assets/luca/textures/painting/cat.png").write_bytes(data)
+        self.assertIn("not this pipeline's", stopped(lambda b: None))            # the pack's own picture of that name
+        (self.root / "assets/luca/textures/painting/cat.png").unlink()
+        pu.apply_plan(self.root, json.loads(json.dumps(plan)), self.head(), NOW, wanted)
+        self.assertTrue((self.root / "assets/luca/textures/painting/u/2x3/cat.png").exists())
+
+    def test_this_repository_s_list_with_a_painting(self):
+        data = wide((2, 3))
+        self.run_once([pentry(data=data)], [data])
+        good = self.pipeline()
+        made = good["made"][0]
+        for bad in ({**good, "format": 2}, {**good, "format": 1}, {**good, "made": [{**made, "width": 3}]},
+                    {**good, "made": [{k: v for k, v in made.items() if k != "width"}]}, {**good, "made": [{**made, "width": 0}]},
+                    {**good, "made": [{**made, "set": "items"}]}, {**good, "made": [{**made, "kind": "flat"}]},
+                    {**good, "made": [{**made, "paths": {"assets/luca/textures/painting/cat.png": "0" * 64}}]},
+                    {**good, "format": 2, "made": [], "refused": [{"folder": "luca", "set": "paintings", "name": "r", "files": ["0" * 64], "code": "size", "at": NOW}]}):
+            (self.root / pu.PIPELINE).write_text(json.dumps(bad))
+            with self.assertRaises(pu.Stop):
+                pu.load_pipeline(self.root)
+        (self.root / pu.PIPELINE).write_text(json.dumps(good))
+        self.assertEqual(len(pu.load_pipeline(self.root)["made"]), 1)
+        # a picture this pipeline made, changed by hand: the run stops
+        (self.root / "assets/luca/textures/painting/u/2x3/cat.png").write_bytes(wide((2, 3), fill=5))
+        with self.assertRaises(pu.Stop):
+            pu.make_plan(self.root, self.head(), pu.parse_wanted(listing(pentry(data=data))), {})
 
 
 class Website(http.server.BaseHTTPRequestHandler):
@@ -964,7 +1163,7 @@ class ThreeJobs(Fetch):
         # … and what one job hands the next is under the megabyte a job's outputs have (counted as UTF-16)
         for pieces in (pu.WANTED_CHUNKS + pu.FILES_CHUNKS, pu.PLAN_CHUNKS):
             self.assertLess((pu.CHUNK * pieces + 2_000) * 2, 1024 * 1024)
-        self.assertEqual((pu.WANTED_CHUNKS, pu.FILES_CHUNKS, pu.PLAN_CHUNKS), (2, 3, 4))
+        self.assertEqual((pu.WANTED_CHUNKS, pu.FILES_CHUNKS, pu.PLAN_CHUNKS), (2, 3, 4))          # as before paintings: see MAX_RUN_BYTES
 
 
 class Models(Repo):
@@ -1122,7 +1321,7 @@ class Models(Repo):
                          ["assets/luca/textures/item/u/mace-2.png", "assets/luca/textures/item/u/mace-3.png",
                           "assets/luca/textures/item/u/mace-4.png", "assets/luca/textures/item/u/mace.png"])
         self.assertFalse(pu.NAME_RE.fullmatch("mace-2"))
-        for kind in ("sheet", "", None, 1, ["flat"], "Model", "model\n"):
+        for kind in ("sheet", "", 1, ["flat"], "Model", "model\n"):
             with self.assertRaises(pu.Stop):
                 pu.judge_names("luca", "items", "mace", kind)
         for kind, textures in (("flat", 2), ("flat", 0), ("model", 0), ("model", 5), ("sheet", 1), ("model", True), ("model", "2")):
