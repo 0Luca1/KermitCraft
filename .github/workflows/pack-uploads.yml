@@ -133,7 +133,8 @@ jobs:
           PLAN3: ${{ needs.check.outputs.plan3 }}
           PLAN4: ${{ needs.check.outputs.plan4 }}
           ALLOW_MORE: ${{ inputs.more }}
-        run: python3 tools/pack_uploads.py apply
+        # -B: no tools/__pycache__ — the next step refuses a checkout with a file it does not know
+        run: python3 -B tools/pack_uploads.py apply
 
       - name: Commit, push, release
         if: steps.apply.outputs.anything == 'yes'
@@ -142,9 +143,12 @@ jobs:
           TITLE: ${{ steps.apply.outputs.title }}
           PACK: ${{ steps.apply.outputs.pack }}
         run: |
-          # Only what this pipeline makes may have changed: its three kinds of path, and its list.
+          # Only what this pipeline makes may have changed: an upload's textures (a 3D model's
+          # further ones end in -2 to -4), its model, its item definition, a painting's picture
+          # under its size in blocks — and the pipeline's list. tools/pack_uploads.py, paths_of,
+          # builds these paths; a new kind of path there needs its place here.
           other="$(git status --porcelain --untracked-files=all | cut -c4- \
-                   | grep -vE '^(assets/[a-z][a-z0-9_]{1,15}/(textures/item/u/[a-z][a-z0-9_]{0,23}\.png|models/item/u/[a-z][a-z0-9_]{0,23}\.json|items/[a-z][a-z0-9_]{0,23}\.json)|pipeline/uploads\.json)$' || true)"
+                   | grep -vE '^(assets/[a-z][a-z0-9_]{1,15}/(textures/item/u/[a-z][a-z0-9_]{0,23}(-[2-4])?\.png|textures/painting/u/[1-4]x[1-4]/[a-z][a-z0-9_]{0,23}\.png|models/item/u/[a-z][a-z0-9_]{0,23}\.json|items/[a-z][a-z0-9_]{0,23}\.json)|pipeline/uploads\.json)$' || true)"
           if [ -n "$other" ]; then
               echo "ERROR: something else changed in the checkout; nothing is committed:" >&2
               printf '%s\n' "$other" >&2

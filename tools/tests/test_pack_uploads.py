@@ -871,6 +871,9 @@ class Website(http.server.BaseHTTPRequestHandler):
 class Fetch(Repo):
     def setUp(self):
         super().setUp()
+        self.website()
+
+    def website(self):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Website)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -1521,6 +1524,116 @@ class ThreeJobsModels(ThreeJobs):
         code, out, said = self.job("fetch", {"EXPORT_BASE": self.base})
         self.assertEqual(code, 1)
         self.assertIn("a 3D model in a list of format 1", out["stop"])
+
+
+class TheWorkflowsApplyJob(Repo):
+    """The apply job as GitHub runs it: the commands of .github/workflows/pack-uploads.yml
+    themselves, taken from that file, in a checkout that has this repository's tools — up to
+    the push, to a stand-in for GitHub beside it, and to tools/release.sh with a stand-in for
+    gh. The step that commits looks at the checkout first and refuses what this pipeline does
+    not make; only here is it held against what the script does make."""
+
+    TOP = Path(pu.__file__).resolve().parent.parent
+    WORKFLOW = TOP / ".github/workflows/pack-uploads.yml"
+    website, serve, job = Fetch.website, Fetch.serve, ThreeJobs.job
+
+    def setUp(self):
+        super().setUp()
+        self.website()
+        for name in ("tools/pack_uploads.py", "tools/pack_model.py", "tools/release.sh", ".gitignore"):
+            (self.root / name).parent.mkdir(exist_ok=True)
+            (self.root / name).write_bytes((self.TOP / name).read_bytes())
+        (self.root / "pack.png").write_bytes(png())
+        self.commit("tools")
+        self.origin = Path(self.tmp.name) / "origin.git"
+        subprocess.run(["git", "clone", "--quiet", "--bare", str(self.root), str(self.origin)], check=True, capture_output=True)
+        self.git("remote", "add", "origin", str(self.origin))
+        self.bin = Path(self.tmp.name) / "bin"
+        self.bin.mkdir()
+        (self.bin / "gh").write_text('#!/bin/sh\necho "$*" >> "$GH_CALLS"\n')
+        (self.bin / "gh").chmod(0o755)
+        self.calls = Path(self.tmp.name) / "gh.calls"
+
+    def commands(self, step: str) -> str:
+        """What the apply job's step of that name runs."""
+        job = self.WORKFLOW.read_text().split("\n  apply:\n")[1].split("\n  ping:\n")[0]
+        said = job.split(f"      - name: {step}\n")[1].split("\n      - name: ")[0]
+        first, _, rest = said.split("        run: ")[1].partition("\n")
+        if first != "|":
+            return first
+        return "\n".join(line[10:] for line in rest.split("\n"))
+
+    def step(self, name: str, env: dict) -> tuple[int, str]:
+        out = Path(self.tmp.name) / "step.out"
+        out.write_text("")
+        done = subprocess.run(["bash", "-e", "-c", self.commands(name)], cwd=self.root, capture_output=True, text=True,
+                              env={"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": self.tmp.name, "GITHUB_OUTPUT": str(out),
+                                   "GITHUB_REPOSITORY": "o/r", "GITHUB_REF": "refs/heads/main", "GH_TOKEN": "t",
+                                   "GH_CALLS": str(self.calls), **env})
+        self.outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
+        return done.returncode, done.stdout + done.stderr
+
+    def run_of(self, *uploads) -> list[str]:
+        """One whole run for these uploads, each (entry, its files): what its commit changed on the stand-in's main."""
+        before = self.head()
+        self.serve([e for e, _ in uploads], [d for _, files in uploads for d in files])
+        code, fetched, said = self.job("fetch", {"EXPORT_BASE": self.base})
+        self.assertEqual(code, 0, said)
+        wanted = {f"WANTED{i}": fetched[f"wanted{i}"] for i in (1, 2)}
+        code, checked, said = self.job("check", {**wanted, **{f"FILES{i}": fetched[f"files{i}"] for i in (1, 2, 3)}})
+        self.assertEqual((code, checked["todo"]), (0, "yes"), said)
+        code, said = self.step("Write what the plan says", {**wanted, **{f"PLAN{i}": checked[f"plan{i}"] for i in (1, 2, 3, 4)}})
+        self.assertEqual((code, self.outputs["anything"]), (0, "yes"), said)
+        title, pack = self.outputs["title"], self.outputs["pack"]
+        self.calls.write_text("")
+        code, said = self.step("Commit, push, release", {"TITLE": title, "PACK": pack})
+        self.assertEqual(code, 0, said)
+        pushed = subprocess.run(["git", "-C", str(self.origin), "rev-parse", "main"], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(pushed, self.head())
+        self.assertNotEqual(pushed, before)
+        self.assertEqual("release create" in self.calls.read_text(), pack == "yes")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        return sorted(self.git("diff", "--name-only", "--no-renames", before, pushed).splitlines())
+
+    def test_every_kind_of_upload_is_committed_replaced_and_taken_out(self):
+        flat, sheets = png(fill=1), [png(32, fill=i) for i in range(pu.MAX_TEXTURES)]
+        full = model("luca", "mace", len(sheets))
+        cat, wider = wide((2, 3)), wide((4, 1))
+        lily = (entry("pond", "lily", flat), [flat])
+        mace = (mentry("luca", "mace", full, sheets), [full, *sheets])
+        maces = ["assets/luca/items/mace.json", "assets/luca/models/item/u/mace.json",
+                 "assets/luca/textures/item/u/mace-2.png", "assets/luca/textures/item/u/mace-3.png",
+                 "assets/luca/textures/item/u/mace-4.png", "assets/luca/textures/item/u/mace.png"]
+        lilies = ["assets/pond/items/lily.json", "assets/pond/models/item/u/lily.json", "assets/pond/textures/item/u/lily.png"]
+        old, new = "assets/luca/textures/painting/u/2x3/cat.png", "assets/luca/textures/painting/u/4x1/cat.png"
+        self.assertEqual(self.run_of(lily), [*lilies, pu.PIPELINE])
+        self.assertEqual(self.run_of(lily, mace), [*maces, pu.PIPELINE])
+        self.assertEqual(self.run_of(lily, mace, (pentry(data=cat), [cat])), [old, pu.PIPELINE])
+        self.assertEqual(self.run_of(lily, mace, (pentry(data=wider, blocks=(4, 1)), [wider])), [old, new, pu.PIPELINE])
+        self.assertEqual(self.run_of(lily), [*maces, new, pu.PIPELINE])
+        bad = png(48)                                                               # a refusal alone: the list, and no release
+        self.assertEqual(self.run_of(lily, (entry("pond", "odd", bad), [bad])), [pu.PIPELINE])
+
+    def test_anything_else_in_the_checkout_is_not_committed(self):
+        before = self.head()
+        for name in ("tools/__pycache__/pack_model.cpython-312.pyc", "tools/release.sh", ".github/workflows/x.yml", "pack.mcmeta",
+                     "assets/luca/items/u/gem.json", "assets/luca/items/gem.txt", "assets/luca/textures/item/gem.png",
+                     "assets/luca/textures/item/u/gem-1.png", "assets/luca/textures/item/u/gem-5.png",
+                     "assets/luca/models/item/u/gem-2.json", "assets/luca/items/gem-2.json",
+                     "assets/luca/textures/painting/cat.png", "assets/luca/textures/painting/u/cat.png",
+                     "assets/luca/textures/painting/u/5x1/cat.png", "assets/luca/textures/painting/u/1x0/cat.png",
+                     "assets/luca/textures/painting/u/2x3/cat-2.png", "assets/luca/textures/painting/u/2x3/cat.png.mcmeta",
+                     "assets/Luca/items/gem.json", "pipeline/other.json"):
+            with self.subTest(name):
+                path = self.root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"x")
+                code, said = self.step("Commit, push, release", {"TITLE": "x", "PACK": "no"})
+                self.assertEqual((code, "something else changed" in said, name in said), (1, True, True), said)
+                self.assertEqual(self.head(), before)
+                self.git("reset", "--quiet", "--hard")
+                self.git("clean", "--quiet", "-fdx")
+
 
 
 if __name__ == "__main__":
