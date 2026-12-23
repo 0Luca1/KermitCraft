@@ -22,11 +22,11 @@
    "kind": "painting",
    "name": "spawn",
    "paths": {
-    "assets/painting/textures/painting/u/4x2/spawn.png": "1a25f7f168ffcf23f9203fc7ab4dbad438472a0f2cf2292c238ded57c9b6b2c6"
+    "assets/painting/textures/painting/u/4x2/spawn.png": "fe4f436bf894adbaa6e963bff980f2a176f1bd6a7098a1a40dd1073543add6d3"
    },
    "set": "paintings",
    "source": {
-    "texture": "1a25f7f168ffcf23f9203fc7ab4dbad438472a0f2cf2292c238ded57c9b6b2c6"
+    "texture": "fe4f436bf894adbaa6e963bff980f2a176f1bd6a7098a1a40dd1073543add6d3"
    },
    "width": 4
   }
