@@ -1,0 +1,19 @@
+ItemBound: ReBound - the elytra "dove", its wings and its icon
+==============================================================
+
+Author:   betaklerik
+Project:  https://modrinth.com/resourcepack/itembound-rebound
+Version:  26.1+ (2026-06-05)
+Terms:    "As long as proper credit is given, the contents of this pack can be
+          used in any way." - "Usage License" on the project's Modrinth page
+          (read 2026-12-23).
+          ItemBound: ReBound itself credits SixFootBlue / Blue Haven for
+          starting ItemBound:
+          https://www.curseforge.com/minecraft/texture-packs/itembound-16x
+
+Files of this pack that come from it, both unchanged pictures:
+
+  assets/luca/textures/entity/equipment/wings/u/dove.png
+      from assets/ib/textures/entity/equipment/wings/dove.png
+  assets/luca/textures/item/u/dove.png
+      from assets/ib/textures/item/equipment/elytra/dove.png
