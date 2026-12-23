@@ -197,7 +197,7 @@ def too_many_removals(removals: int, made: int, env: dict) -> bool:
 
 
 def is_format(value) -> bool:
-    return type(value) is int and value in FORMATS         # 1 or 2, not True and not 1.0
+    return type(value) is int and value in FORMATS         # 1 or 4, not True and not 1.0
 
 
 def within(root: Path, rel: str) -> Path:
@@ -225,7 +225,7 @@ def label(key) -> str:
 def judge_names(folder, set_name, name, kind=None) -> None:
     """A folder, set, name and kind as this file takes them — or Stop. Each a str, each
     judged whole (fullmatch: "$" would let a line feed behind the value by). With a kind,
-    the set must be that kind's; without one — a removal, a refusal — one of the two."""
+    the set must be that kind's; without one — a removal, a refusal — one of the three."""
     if not isinstance(folder, str) or not FOLDER_RE.fullmatch(folder) or folder in VANILLA or folder in WINDOWS:
         raise Stop(f"a folder this pipeline does not take: {str(folder)[:40]!r}")
     if not isinstance(name, str) or not NAME_RE.fullmatch(name) or name in WINDOWS:
