@@ -1,5 +1,5 @@
 {
- "format": 2,
+ "format": 3,
  "made": [
   {
    "folder": "luca",
@@ -15,6 +15,20 @@
     "model": "22b088d08c10b94ce1b978a9fa01a0544a782691cb4ee26734c2c9e24ae2900e",
     "texture": "48fedcc52330ee3c2bcec1c1638e5cc10d2fc45bdb17b843ef17ae4c6d29d394"
    }
+  },
+  {
+   "folder": "painting",
+   "height": 2,
+   "kind": "painting",
+   "name": "spawn",
+   "paths": {
+    "assets/painting/textures/painting/u/4x2/spawn.png": "1a25f7f168ffcf23f9203fc7ab4dbad438472a0f2cf2292c238ded57c9b6b2c6"
+   },
+   "set": "paintings",
+   "source": {
+    "texture": "1a25f7f168ffcf23f9203fc7ab4dbad438472a0f2cf2292c238ded57c9b6b2c6"
+   },
+   "width": 4
   }
  ],
  "refused": []
