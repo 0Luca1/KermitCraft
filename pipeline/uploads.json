@@ -20,28 +20,6 @@
   },
   {
    "folder": "luca",
-   "kind": "armour",
-   "name": "test",
-   "paths": {
-    "assets/luca/equipment/test_chestplate.json": "37c1b052322497f94f717301725a44401c18f21111fc859ce0b0729ed51b215f",
-    "assets/luca/equipment/test_helmet.json": "37c1b052322497f94f717301725a44401c18f21111fc859ce0b0729ed51b215f",
-    "assets/luca/items/test_helmet.json": "561328a4fd8f613f230b1f148e739e33df04888b503da6d0197f21f3d650cab1",
-    "assets/luca/models/item/u/test_helmet.json": "b33affeef22218142e8dffcf6ae10b5891991667ec3d72ccb86814265b7cfc25",
-    "assets/luca/textures/entity/equipment/humanoid/u/test.png": "7a273ba2fadc1425deda5a6180ebf17f79d223a3eaa80cd86a9c5187dbc7aa1a",
-    "assets/luca/textures/item/u/test_helmet.png": "0e178a0c477e486bbca03a202d2c0e14ce8c3881cecc7626c73fda2d3d92d902"
-   },
-   "pieces": [
-    "helmet",
-    "chestplate"
-   ],
-   "set": "equipment",
-   "source": {
-    "body": "7a273ba2fadc1425deda5a6180ebf17f79d223a3eaa80cd86a9c5187dbc7aa1a",
-    "icon-helmet": "0e178a0c477e486bbca03a202d2c0e14ce8c3881cecc7626c73fda2d3d92d902"
-   }
-  },
-  {
-   "folder": "luca",
    "kind": "model",
    "name": "longsword",
    "paths": {
