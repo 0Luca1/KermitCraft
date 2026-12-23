@@ -1,5 +1,35 @@
 {
- "format": 1,
- "made": [],
+ "format": 3,
+ "made": [
+  {
+   "folder": "luca",
+   "kind": "model",
+   "name": "longsword",
+   "paths": {
+    "assets/luca/items/longsword.json": "0d71fb619a85a1472f3980c30ed19ae9fbd6b889fbd3079226d79a8239258b2b",
+    "assets/luca/models/item/u/longsword.json": "22b088d08c10b94ce1b978a9fa01a0544a782691cb4ee26734c2c9e24ae2900e",
+    "assets/luca/textures/item/u/longsword.png": "48fedcc52330ee3c2bcec1c1638e5cc10d2fc45bdb17b843ef17ae4c6d29d394"
+   },
+   "set": "items",
+   "source": {
+    "model": "22b088d08c10b94ce1b978a9fa01a0544a782691cb4ee26734c2c9e24ae2900e",
+    "texture": "48fedcc52330ee3c2bcec1c1638e5cc10d2fc45bdb17b843ef17ae4c6d29d394"
+   }
+  },
+  {
+   "folder": "painting",
+   "height": 2,
+   "kind": "painting",
+   "name": "spawn",
+   "paths": {
+    "assets/painting/textures/painting/u/4x2/spawn.png": "fe4f436bf894adbaa6e963bff980f2a176f1bd6a7098a1a40dd1073543add6d3"
+   },
+   "set": "paintings",
+   "source": {
+    "texture": "fe4f436bf894adbaa6e963bff980f2a176f1bd6a7098a1a40dd1073543add6d3"
+   },
+   "width": 4
+  }
+ ],
  "refused": []
 }
