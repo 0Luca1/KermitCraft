@@ -1,6 +1,45 @@
 {
- "format": 3,
+ "format": 4,
  "made": [
+  {
+   "folder": "luca",
+   "kind": "elytra",
+   "name": "dove",
+   "paths": {
+    "assets/luca/equipment/dove.json": "68e149d3743dcbf53959d5fc9abbe6b1666e2cc63440c7a17494347542f4ec45",
+    "assets/luca/items/dove.json": "c10bff37f8352c1ebdfb8886c3d4e559d2927d282415d0c2ce3f1de71b9146cd",
+    "assets/luca/models/item/u/dove.json": "f91ff1312c48a9e0dc87316ff1845cbdd84473081eab775b8f4f18b87b710b52",
+    "assets/luca/textures/entity/equipment/wings/u/dove.png": "082034374a7a33f8555dae22fc9c0989d4f6a8ab211c26d75f1f3f4df820287a",
+    "assets/luca/textures/item/u/dove.png": "121c5ebd8e0d808c3d4be8c0076b7aee6a7e307b19bcc2207f7289e48629fc37"
+   },
+   "set": "equipment",
+   "source": {
+    "icon": "121c5ebd8e0d808c3d4be8c0076b7aee6a7e307b19bcc2207f7289e48629fc37",
+    "wings": "082034374a7a33f8555dae22fc9c0989d4f6a8ab211c26d75f1f3f4df820287a"
+   }
+  },
+  {
+   "folder": "luca",
+   "kind": "armour",
+   "name": "test",
+   "paths": {
+    "assets/luca/equipment/test_chestplate.json": "37c1b052322497f94f717301725a44401c18f21111fc859ce0b0729ed51b215f",
+    "assets/luca/equipment/test_helmet.json": "37c1b052322497f94f717301725a44401c18f21111fc859ce0b0729ed51b215f",
+    "assets/luca/items/test_helmet.json": "561328a4fd8f613f230b1f148e739e33df04888b503da6d0197f21f3d650cab1",
+    "assets/luca/models/item/u/test_helmet.json": "b33affeef22218142e8dffcf6ae10b5891991667ec3d72ccb86814265b7cfc25",
+    "assets/luca/textures/entity/equipment/humanoid/u/test.png": "7a273ba2fadc1425deda5a6180ebf17f79d223a3eaa80cd86a9c5187dbc7aa1a",
+    "assets/luca/textures/item/u/test_helmet.png": "0e178a0c477e486bbca03a202d2c0e14ce8c3881cecc7626c73fda2d3d92d902"
+   },
+   "pieces": [
+    "helmet",
+    "chestplate"
+   ],
+   "set": "equipment",
+   "source": {
+    "body": "7a273ba2fadc1425deda5a6180ebf17f79d223a3eaa80cd86a9c5187dbc7aa1a",
+    "icon-helmet": "0e178a0c477e486bbca03a202d2c0e14ce8c3881cecc7626c73fda2d3d92d902"
+   }
+  },
   {
    "folder": "luca",
    "kind": "model",
