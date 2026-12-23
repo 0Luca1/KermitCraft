@@ -186,11 +186,33 @@ def pentry(folder="luca", name="cat", data=None, blocks=(2, 3), **change) -> dic
     return e
 
 
+def sheet(size=(64, 32), fill=0) -> bytes:
+    """A worn sheet as the website stores one."""
+    w, h = size
+    stream = zlib.compress(b"".join(b"\x00" + bytes([fill]) * w * 4 for _ in range(h)))
+    return pu.PNG_SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", stream) + chunk(b"IEND")
+
+
+def aentry(folder="pond", name="ruby", pieces=pu.PIECES, body=None, legs=None, icons=None, **change) -> tuple[dict, list[bytes]]:
+    """An armour set in the website's list, and its files."""
+    files = [("body", body or sheet(fill=1))] if set(pieces) - {"leggings"} else []
+    files += [("legs", legs or sheet(fill=2))] if "leggings" in pieces else []
+    files += [(f"icon-{p}", icons[p]) for p in pieces if p in (icons or {})]
+    return ({"folder": folder, "set": "equipment", "name": name, "kind": "armour", "pieces": list(pieces),
+             "files": [{"role": r, "sha256": sha(d), "size": len(d)} for r, d in files], **change}, [d for _, d in files])
+
+
+def eentry(folder="pond", name="wing", wings=None, icon=None, **change) -> tuple[dict, list[bytes]]:
+    files = [("wings", wings or sheet(fill=3))] + ([("icon", icon)] if icon else [])
+    return ({"folder": folder, "set": "equipment", "name": name, "kind": "elytra",
+             "files": [{"role": r, "sha256": sha(d), "size": len(d)} for r, d in files], **change}, [d for _, d in files])
+
+
 def listing(*entries, **change) -> str:
-    """The list as the website sends it: format 3 only while a painting is in it, 2 only
+    """The list as the website sends it: format 4 only while something worn is in it, 3 only while a painting is in it, 2 only
     while a 3D model is."""
     kinds = [e.get("kind") for e in entries if isinstance(e, dict)]
-    return json.dumps({"format": 3 if "painting" in kinds else 2 if "model" in kinds else 1, "uploads": list(entries), **change})
+    return json.dumps({"format": 4 if "armour" in kinds or "elytra" in kinds else 3 if "painting" in kinds else 2 if "model" in kinds else 1, "uploads": list(entries), **change})
 
 
 class Wanted(unittest.TestCase):
@@ -209,7 +231,7 @@ class Wanted(unittest.TestCase):
     def test_anything_else_stops_the_run(self):
         e = entry()
         f = e["files"][0]
-        for bad in ("", "not json", "[]", '{"format":1}', listing(e, more=1), listing(e, format=4), listing(e, format=0),
+        for bad in ("", "not json", "[]", '{"format":1}', listing(e, more=1), listing(e, format=5), listing(e, format=0),
                     listing(e, format=True), listing(e, format="2"),
                     json.dumps({"format": 1, "uploads": {}}), listing(*[entry(name=f"n{i}") for i in range(301)]),
                     listing({**e, "uploader": "someone"}), listing({k: v for k, v in e.items() if k != "kind"}),
@@ -537,7 +559,7 @@ class PlanOnNobodysWord(Repo):
     def test_its_shape(self):
         good = self.plan()
         for bad in ([], "x", None, {k: v for k, v in good.items() if k != "forget"}, {**good, "run": "rm -rf"},
-                    {**good, "format": 1}, {**good, "format": 2}, {**good, "format": 4}, {**good, "format": True}, {**good, "format": 3.0},
+                    {**good, "format": 1}, {**good, "format": 3}, {**good, "format": 5}, {**good, "format": True}, {**good, "format": 4.0},
                     {**good, "base": "0" * 40}, {**good, "base": self.head() + "\n"},
                     {**good, "base": None}, {**good, "add": {}}, {**good, "remove": "all"}):
             self.stopped(bad)
@@ -648,7 +670,7 @@ class PlanOnNobodysWord(Repo):
     def test_the_list_itself_is_read_like_anything_else(self):
         good = self.pipeline()
         made = good["made"][0]
-        for bad in ("not json", "[]", {**good, "format": 4}, {**good, "format": True}, {**good, "extra": 1}, {**good, "made": [made, made]},
+        for bad in ("not json", "[]", {**good, "format": 5}, {**good, "format": True}, {**good, "extra": 1}, {**good, "made": [made, made]},
                     {**good, "made": [{**made, "kind": "model"}]}, {**good, "format": 2, "made": [{**made, "kind": "model"}]},
                     {**good, "made": [{**made, "source": {"texture": "0" * 64, "texture-2": "0" * 64}}]},
                     {**good, "made": [{**made, "source": {"model": "0" * 64}}]}, {**good, "made": [{**made, "source": ["0" * 64]}]},
@@ -804,7 +826,7 @@ class Paintings(Repo):
         data = wide((2, 3))
         wanted = pu.parse_wanted(listing(pentry(data=data)))
         plan = pu.make_plan(self.root, self.head(), wanted, {sha(data): data})
-        self.assertEqual((plan["format"], plan["add"][0]["width"], plan["add"][0]["height"]), (3, 2, 3))
+        self.assertEqual((plan["format"], plan["add"][0]["width"], plan["add"][0]["height"]), (4, 2, 3))
 
         def stopped(change) -> str:
             bent = json.loads(json.dumps(plan))
@@ -819,7 +841,7 @@ class Paintings(Repo):
         stopped(lambda b: b["add"][0].update(width=5))
         stopped(lambda b: b["add"][0].update(set="items"))
         stopped(lambda b: b["add"][0].update(kind="flat"))
-        stopped(lambda b: b.update(format=2))
+        stopped(lambda b: b.update(format=3))
         stopped(lambda b: b["add"][0]["files"][0].update(b64=base64.b64encode(b"#!/bin/sh").decode()))
         other = {"folder": "luca", "set": "paintings", "name": "dog"}
         stopped(lambda b: b["remove"].append(other))                            # one this pipeline did not make
@@ -849,6 +871,186 @@ class Paintings(Repo):
         (self.root / "assets/luca/textures/painting/u/2x3/cat.png").write_bytes(wide((2, 3), fill=5))
         with self.assertRaises(pu.Stop):
             pu.make_plan(self.root, self.head(), pu.parse_wanted(listing(pentry(data=data))), {})
+
+
+class Worn(Repo):
+    """The fourth and fifth kind: an armour set, of one to four pieces, and an elytra."""
+    SHEETS = "assets/pond/textures/entity/equipment/"
+
+    def stop(self, text: str) -> str:
+        with self.assertRaises(pu.Stop) as c:
+            pu.parse_wanted(text)
+        return str(c.exception)
+
+    def ours(self) -> set[str]:
+        return {k for k in self.tree() if k not in self.by_hand} - {pu.PIPELINE}
+
+    def test_in_the_list(self):
+        (a, _), (e, _) = aentry(icons={"boots": png()}), eentry(icon=png())
+        got = pu.parse_wanted(listing(entry(), a, e))
+        self.assertEqual([w["kind"] for w in sorted(got, key=lambda w: w["kind"])], ["armour", "elytra", "flat"])
+        self.assertEqual(json.loads(pu.wanted_text(got))["format"], 4)
+        self.assertEqual(pu.parse_wanted(pu.wanted_text(got)), got)
+        for fmt in (1, 2, 3):
+            self.stop(listing(a, format=fmt))
+            self.stop(listing(e, format=fmt))
+        for bad in ({**a, "pieces": []}, {**a, "pieces": ["boots", "helmet"]}, {**a, "pieces": ["helmet", "helmet"]},
+                    {**a, "pieces": "helmet"}, {**a, "pieces": None}, {**a, "pieces": [["helmet"]]}, {**a, "pieces": ["cape"]},
+                    {**a, "pieces": ["helmet"]}, {**a, "pieces": ["leggings"]},                  # files no piece wants
+                    {k: v for k, v in a.items() if k != "pieces"}, {**a, "files": a["files"][1:]}, {**a, "files": a["files"][::-1]},
+                    {**a, "files": a["files"] + a["files"][-1:]}, {**a, "set": "items"}, {**a, "kind": "elytra"}, {**a, "name": "x" * 14},
+                    {**a, "width": 1}, {**e, "pieces": ["helmet"]}, {**e, "files": e["files"][1:]}, {**e, "set": "paintings"},
+                    {**entry(), "set": "equipment"}, {**entry(), "pieces": ["helmet"]}):
+            self.stop(listing(bad, format=4))
+        pu.parse_wanted(listing({**a, "name": "x" * 13}))
+
+    def test_a_whole_set_with_its_icons(self):
+        body, legs, icon = sheet((128, 64), 5), sheet(fill=6), png(32, fill=7)
+        e, files = aentry(body=body, legs=legs, icons={"helmet": icon})
+        done = self.run_once([e], files)[1]
+        self.assertEqual(done["lines"], ["+ pond:ruby (worn)"])
+        self.assertEqual(self.ours(), {
+            self.SHEETS + "humanoid/u/ruby.png", self.SHEETS + "humanoid_leggings/u/ruby.png",
+            *(f"assets/pond/equipment/ruby_{p}.json" for p in pu.PIECES),
+            "assets/pond/items/ruby_helmet.json", "assets/pond/models/item/u/ruby_helmet.json", "assets/pond/textures/item/u/ruby_helmet.png"})
+        tree = self.tree()
+        self.assertEqual((tree[self.SHEETS + "humanoid/u/ruby.png"], tree[self.SHEETS + "humanoid_leggings/u/ruby.png"]), (body, legs))
+        for piece in pu.PIECES:
+            layer = "humanoid_leggings" if piece == "leggings" else "humanoid"
+            self.assertEqual(json.loads(tree[f"assets/pond/equipment/ruby_{piece}.json"]), {"layers": {layer: [{"texture": "pond:u/ruby"}]}})
+        self.assertEqual(json.loads(tree["assets/pond/items/ruby_helmet.json"]), json.loads(pu.item_json("pond", "ruby_helmet")))
+        self.assertEqual(tree["assets/pond/textures/item/u/ruby_helmet.png"], icon)
+        self.assertEqual((self.pipeline()["format"], self.pipeline()["made"][0]["pieces"]), (4, list(pu.PIECES)))
+        self.assertEqual(self.run_once([e], files)[1]["lines"], [])
+        self.assertEqual(self.run_once([], [])[1]["lines"], ["- pond:ruby (worn)"])
+        self.assertEqual((self.ours(), self.pipeline()["format"]), (set(), 1))
+
+    def test_other_pieces_of_the_same_sheet_are_another_upload(self):
+        e, files = aentry(pieces=("chestplate",))
+        self.run_once([e], files)
+        self.assertEqual(self.ours(), {self.SHEETS + "humanoid/u/ruby.png", "assets/pond/equipment/ruby_chestplate.json"})
+        e, files = aentry(pieces=("helmet", "boots"))
+        self.assertEqual(self.run_once([e], files)[1]["lines"], ["~ pond:ruby (worn)"])
+        self.assertEqual(self.ours(), {self.SHEETS + "humanoid/u/ruby.png", "assets/pond/equipment/ruby_helmet.json",
+                                       "assets/pond/equipment/ruby_boots.json"})
+        # and the same picture over other blocks another painting: 32 by 32 pixels are one block or two by two
+        data = wide((2, 2))
+        self.run_once([e, pentry(data=data, blocks=(2, 2))], [*files, data])
+        self.assertEqual(self.run_once([e, pentry(data=data, blocks=(1, 1))], [*files, data])[1]["lines"], ["~ luca:cat (painting)"])
+
+    def test_an_elytra_has_one_name(self):
+        icon = png(fill=8)
+        e, files = eentry(icon=icon)
+        self.run_once([e], files)
+        self.assertEqual(self.ours(), {self.SHEETS + "wings/u/wing.png", "assets/pond/equipment/wing.json", "assets/pond/items/wing.json",
+                                       "assets/pond/models/item/u/wing.json", "assets/pond/textures/item/u/wing.png"})
+        self.assertEqual(json.loads(self.tree()["assets/pond/equipment/wing.json"]), {"layers": {"wings": [{"texture": "pond:u/wing"}]}})
+        e, files = eentry()
+        self.run_once([e], files)                                                          # the icon taken off again
+        self.assertEqual(self.ours(), {self.SHEETS + "wings/u/wing.png", "assets/pond/equipment/wing.json"})
+
+    def test_a_sheet_that_is_none_is_refused(self):
+        for bad in (sheet((32, 32)), sheet((64, 64)), sheet((256, 128)), png(64)):
+            e, files = aentry(body=bad)
+            self.assertEqual(self.run_once([e], files)[1]["lines"], ["x pond:ruby (worn) (size)"])
+            self.assertEqual((self.ours(), self.pipeline()["format"]), (set(), 4))
+        e, files = aentry(icons={"boots": sheet()})                                        # a sheet for an icon
+        self.assertEqual(self.run_once([e], files)[1]["lines"], ["x pond:ruby (worn) (size)"])
+        self.assertEqual(self.run_once([e], files)[1]["lines"], [])                        # judged once
+        with self.assertRaises(pu.Refused):
+            pu.check_png(sheet())                                                          # nor is a sheet an item's texture
+
+    def test_a_name_has_one_holder(self):
+        icons = {"helmet": png(fill=4)}
+        e, files = aentry(icons=icons)
+        gem, other = png(fill=5), png(fill=6)
+        flat = entry("pond", "ruby_helmet", gem)
+        # both new in one run: one gets it, and nothing is written twice
+        lines = self.run_once([flat, e], [gem, *files])[1]["lines"]
+        self.assertEqual(sorted(line[0] for line in lines), ["+", "x"])
+        self.assertIn("name-taken", " ".join(lines))
+        self.run_once([], [])
+        # held by a flat texture that stays
+        self.run_once([flat], [gem])
+        self.assertEqual(self.run_once([flat, e], [gem, *files])[1]["lines"], ["x pond:ruby (worn) (name-taken)"])
+        # its holder deleted: free in the same run
+        self.assertEqual(self.run_once([flat], [])[1]["lines"], [])
+        self.assertEqual(sorted(self.run_once([e], files)[1]["lines"]), ["+ pond:ruby (worn)", "- pond:ruby_helmet"])
+        self.assertEqual(self.tree()["assets/pond/textures/item/u/ruby_helmet.png"], icons["helmet"])
+        # the holder is to give it up with a change of its own: the one that wants it waits a run, unrefused
+        less, fewer = aentry()
+        self.assertEqual(self.run_once([less, flat], [*fewer, gem])[1]["lines"], ["~ pond:ruby (worn)"])
+        self.assertEqual(self.run_once([less, flat], [*fewer, gem])[1]["lines"], ["+ pond:ruby_helmet"])
+        # a holder whose new version was refused gives nothing up
+        bad = b"\x89PNG no more"
+        worse = entry("pond", "ruby_helmet", bad)
+        self.assertEqual(self.run_once([less, worse], [*fewer, bad])[1]["lines"], ["x pond:ruby_helmet (not-png)"])
+        self.assertEqual(self.run_once([e, worse], [*files, bad])[1]["lines"], ["x pond:ruby (worn) (name-taken)"])
+        self.assertEqual(self.tree()["assets/pond/textures/item/u/ruby_helmet.png"], gem)
+
+    def test_the_pack_s_own_equipment_keeps_its_name(self):
+        for taken in ("assets/pond/equipment/ruby_boots.json", "assets/pond/items/ruby_boots.json"):
+            (self.root / taken).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / taken).write_text("{}")
+            self.commit("by hand")
+            e, files = aentry(icons={"boots": png()})
+            self.assertEqual(self.run_once([e], files)[1]["lines"], ["x pond:ruby (worn) (name-taken)"], taken)
+            self.assertEqual(self.tree()[taken], b"{}")
+            self.git("rm", "--quiet", taken, pu.PIPELINE)
+            self.commit("gone")
+
+    def test_the_plan_on_nobodys_word(self):
+        e, files = aentry(pieces=("helmet", "boots"), icons={"boots": png(fill=9)})
+        wanted = pu.parse_wanted(listing(e))
+        plan = pu.make_plan(self.root, self.head(), wanted, {sha(d): d for d in files})
+
+        def stopped(change) -> str:
+            bent = json.loads(json.dumps(plan))
+            change(bent)
+            with self.assertRaises(pu.Stop) as c:
+                pu.apply_plan(self.root, bent, self.head(), NOW, wanted)
+            self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+            return str(c.exception)
+        stopped(lambda b: b["add"][0].update(pieces=["helmet", "chestplate", "boots"]))           # one the list does not name
+        stopped(lambda b: b["add"][0].update(pieces=["boots"]))
+        stopped(lambda b: b["add"][0].update(pieces=["../../x"]))
+        stopped(lambda b: b["add"][0].pop("pieces"))
+        stopped(lambda b: b["add"][0].update(kind="elytra"))
+        stopped(lambda b: b["add"][0]["files"].pop())
+        stopped(lambda b: b["add"][0]["files"].reverse())
+        stopped(lambda b: b["add"][0]["files"][0].update(role="wings"))
+        stopped(lambda b: b["add"].append(b["add"][0]))
+        path = self.root / "assets/pond/equipment/ruby_boots.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}")
+        with self.assertRaises(pu.Stop):
+            pu.apply_plan(self.root, json.loads(json.dumps(plan)), self.head(), NOW, wanted)
+        self.assertEqual(path.read_text(), "{}")
+        path.unlink()
+        # two uploads of the plan that would write one path: the list names both, the job still does not
+        gem = png(fill=5)
+        flat = entry("pond", "ruby_boots", gem)
+        both = pu.parse_wanted(listing(e, flat))
+        alone = pu.make_plan(self.root, self.head(), pu.parse_wanted(listing(flat)), {sha(gem): gem})
+        with self.assertRaises(pu.Stop) as c:
+            pu.apply_plan(self.root, {**plan, "add": json.loads(json.dumps(plan["add"] + alone["add"]))}, self.head(), NOW, both)
+        self.assertIn("twice", str(c.exception))
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_this_repository_s_list(self):
+        e, files = aentry(pieces=("helmet", "boots"), icons={"boots": png(fill=9)})
+        self.run_once([e], files)
+        good = self.pipeline()
+        made = good["made"][0]
+        for bad in ({**good, "format": 3}, {**good, "made": [{**made, "pieces": ["helmet"]}]}, {**good, "made": [{**made, "pieces": []}]},
+                    {**good, "made": [{k: v for k, v in made.items() if k != "pieces"}]}, {**good, "made": [{**made, "kind": "elytra"}]},
+                    {**good, "made": [{**made, "source": {}}]}, {**good, "made": [{**made, "source": {**made["source"], "legs": "0" * 64}}]},
+                    {**good, "format": 3, "made": [], "refused": [{"folder": "luca", "set": "equipment", "name": "r", "files": ["0" * 64], "code": "size", "at": NOW}]}):
+            (self.root / pu.PIPELINE).write_text(json.dumps(bad))
+            with self.assertRaises(pu.Stop):
+                pu.load_pipeline(self.root)
+        (self.root / pu.PIPELINE).write_text(json.dumps(good))
+        self.assertEqual(len(pu.load_pipeline(self.root)["made"]), 1)
 
 
 class Website(http.server.BaseHTTPRequestHandler):
@@ -1611,6 +1813,10 @@ class TheWorkflowsApplyJob(Repo):
         self.assertEqual(self.run_of(lily, mace, (pentry(data=cat), [cat])), [old, pu.PIPELINE])
         self.assertEqual(self.run_of(lily, mace, (pentry(data=wider, blocks=(4, 1)), [wider])), [old, new, pu.PIPELINE])
         self.assertEqual(self.run_of(lily), [*maces, new, pu.PIPELINE])
+        worn, wing = aentry(icons={p: png(fill=i) for i, p in enumerate(pu.PIECES)}), eentry(icon=png(fill=9))
+        changed = self.run_of(lily, worn, wing)
+        self.assertEqual(len(changed), 2 + 4 + 4 * 3 + 5 + 1)
+        self.assertEqual(self.run_of(lily), changed)
         bad = png(48)                                                               # a refusal alone: the list, and no release
         self.assertEqual(self.run_of(lily, (entry("pond", "odd", bad), [bad])), [pu.PIPELINE])
 
@@ -1623,6 +1829,9 @@ class TheWorkflowsApplyJob(Repo):
                      "assets/luca/textures/painting/cat.png", "assets/luca/textures/painting/u/cat.png",
                      "assets/luca/textures/painting/u/5x1/cat.png", "assets/luca/textures/painting/u/1x0/cat.png",
                      "assets/luca/textures/painting/u/2x3/cat-2.png", "assets/luca/textures/painting/u/2x3/cat.png.mcmeta",
+                     "assets/luca/equipment/u/gem.json", "assets/luca/equipment/gem-2.json", "assets/luca/equipment/gem.png",
+                     "assets/luca/textures/entity/equipment/humanoid/gem.png", "assets/luca/textures/entity/equipment/humanoid_baby/u/gem.png",
+                     "assets/luca/textures/entity/equipment/wings/u/gem-2.png",
                      "assets/Luca/items/gem.json", "pipeline/other.json"):
             with self.subTest(name):
                 path = self.root / name
@@ -1633,6 +1842,38 @@ class TheWorkflowsApplyJob(Repo):
                 self.assertEqual(self.head(), before)
                 self.git("reset", "--quiet", "--hard")
                 self.git("clean", "--quiet", "-fdx")
+
+    def test_a_name_nobody_may_have_is_not_committed(self):
+        before = self.head()
+        for name in ("assets/minecraft/items/gem.json", "assets/realms/items/gem.json", "assets/con/items/gem.json",
+                     "assets/luca/items/nul.json", "assets/luca/textures/item/u/com1.png", "assets/lpt9/equipment/gem.json"):
+            with self.subTest(name):
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / name).write_bytes(b"x")
+                code, said = self.step("Commit, push, release", {"TITLE": "x", "PACK": "no"})
+                self.assertEqual((code, "a name nobody may have" in said, name in said, self.head()), (1, True, True, before), said)
+                self.git("clean", "--quiet", "-fdx")
+
+    def test_a_look_that_fails_commits_nothing(self):
+        """A broken pattern, a git or a cut that fails: no answer is no "nothing found"."""
+        before = self.head()
+        (self.root / "assets/luca/items").mkdir(parents=True)
+        (self.root / "assets/luca/items/gem.json").write_text("{}")
+        (self.root / "pipeline").mkdir()
+        (self.root / pu.PIPELINE).write_text("{}")
+        whole = self.commands("Commit, push, release")
+        for old, new in (('ours="^(', 'ours="^(('), ("never='^", "never='^("), ("git status --porcelain", "git status --no-such-option"),
+                         ("cut -c4-", "cut -c0-"), ("grep -vE", "/no/such/grep -vE"), ("grep -E --", "/no/such/grep -E --")):
+            with self.subTest(new):
+                self.assertEqual(whole.count(old), 1)
+                with mock.patch.object(self, "commands", lambda step: whole.replace(old, new)):
+                    code, said = self.step("Commit, push, release", {"TITLE": "x", "PACK": "no"})
+                self.assertNotEqual(code, 0, said)
+                self.assertNotIn("did not match any files", said)
+                self.assertEqual((self.head(), self.git("diff", "--cached", "--name-only")), (before, ""))      # not even staged
+        code, said = self.step("Commit, push, release", {"TITLE": "x", "PACK": "no"})          # and unbent it is committed
+        self.assertEqual(code, 0, said)
+        self.assertNotEqual(self.head(), before)
 
 
 

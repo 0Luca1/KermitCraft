@@ -145,12 +145,26 @@ jobs:
         run: |
           # Only what this pipeline makes may have changed: an upload's textures (a 3D model's
           # further ones end in -2 to -4), its model, its item definition, a painting's picture
-          # under its size in blocks — and the pipeline's list. tools/pack_uploads.py, paths_of,
-          # builds these paths; a new kind of path there needs its place here.
-          other="$(git status --porcelain --untracked-files=all | cut -c4- \
-                   | grep -vE '^(assets/[a-z][a-z0-9_]{1,15}/(textures/item/u/[a-z][a-z0-9_]{0,23}(-[2-4])?\.png|textures/painting/u/[1-4]x[1-4]/[a-z][a-z0-9_]{0,23}\.png|models/item/u/[a-z][a-z0-9_]{0,23}\.json|items/[a-z][a-z0-9_]{0,23}\.json)|pipeline/uploads\.json)$' || true)"
-          if [ -n "$other" ]; then
-              echo "ERROR: something else changed in the checkout; nothing is committed:" >&2
+          # under its size in blocks, an armour set's or an elytra's sheets and definitions — and
+          # the pipeline's list. tools/pack_uploads.py, paths_of and worn_paths, builds these
+          # paths; a new kind of path there needs its place here.
+          # grep answers 0 for "found", 1 for "nothing found" and 2 for a fault of its own, such as
+          # a broken pattern: only a 1 lets the step go on. A git that fails ends it by itself.
+          name='[a-z][a-z0-9_]{0,23}'
+          ours="^(assets/[a-z][a-z0-9_]{1,15}/(textures/item/u/$name(-[2-4])?\.png|textures/painting/u/[1-4]x[1-4]/$name\.png|textures/entity/equipment/(humanoid|humanoid_leggings|wings)/u/$name\.png|models/item/u/$name\.json|items/$name\.json|equipment/$name\.json)|pipeline/uploads\.json)\$"
+          # vanilla's namespaces, and the names Windows cannot hold, as a folder or a file
+          never='^assets/(minecraft|realms)/|/(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|/)'
+          changed="$(git status --porcelain --untracked-files=all)"
+          changed="$(cut -c4- <<<"$changed")"
+          found=0; other="$(grep -vE -- "$ours" <<<"$changed")" || found=$?
+          if [ "$found" != 1 ]; then
+              echo "ERROR: something else changed in the checkout, or the look at it failed (grep: $found); nothing is committed:" >&2
+              printf '%s\n' "$other" >&2
+              exit 1
+          fi
+          found=0; other="$(grep -E -- "$never" <<<"$changed")" || found=$?
+          if [ "$found" != 1 ]; then
+              echo "ERROR: a name nobody may have, or the look for one failed (grep: $found); nothing is committed:" >&2
               printf '%s\n' "$other" >&2
               exit 1
           fi

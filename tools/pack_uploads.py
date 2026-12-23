@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/pack_uploads.py — friends' textures and 3D models from the website into the pack.
+"""tools/pack_uploads.py — friends' textures, 3D models, paintings and armour from the website into the pack.
 
 Run by the workflow .github/workflows/pack-uploads.yml, by its schedule and by hand, in three
 jobs that trust each other as little as they can:
@@ -36,9 +36,17 @@ A 3D model — one to four textures of its own:
     assets/<folder>/textures/item/u/<name>-2.png  … to -4: its further textures
     assets/<folder>/items/<name>.json             made here: the item definition
 
+An armour set — one to four pieces, each worn and named by itself, <name>_helmet and so on —
+or an elytra, which is <name> alone:
+
+    assets/<folder>/textures/entity/equipment/<layer>/u/<name>.png    its sheets, as uploaded
+    assets/<folder>/equipment/<name>_<piece>.json                     made here, one a piece
+    … and for a piece with an icon the three files of a flat texture of the name <name>_<piece>.
+
 A name has no "-", so <name>-2 is nobody's upload. The u/ folders hold nothing made by
-hand. Only items/ is shared with hand-made files: there a name must be free, or be one
-this pipeline made.
+hand. Only items/ and equipment/ are shared with hand-made files: there a name must be free,
+or be one this pipeline made. A piece's icon and a flat texture can want the same name: the
+first has it.
 
 A model is taken only in its normal form — exactly what tools/pack_model.py writes: the
 keys Minecraft's loader reads and no other, within that file's limits, naming this
@@ -70,9 +78,9 @@ import pack_model                                               # noqa: E402 —
 
 # ---- the rules, this file's own ---------------------------------------------------------------
 
-FORMATS = (1, 2, 3)             # of the wanted set and of pipeline/uploads.json: 2 where a 3D model is in it,
-                                # 3 where a painting is
-PLAN_FORMAT = 3                 # of the plan one job hands the next; a plan does not outlive its run
+FORMATS = (1, 2, 3, 4)          # of the wanted set and of pipeline/uploads.json: 2 where a 3D model is in it,
+                                # 3 where a painting is, 4 where an armour set or an elytra is
+PLAN_FORMAT = 4                 # of the plan one job hands the next; a plan does not outlive its run
 FOLDER_RE = re.compile(r"[a-z][a-z0-9_]{1,15}")        # judged with fullmatch, always
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -83,8 +91,17 @@ VANILLA = frozenset({"minecraft", "realms"})
 # to check out a path that has one as a part, and every hand commit to this repository is
 # made on a PC: one such path on main, and that clone no longer pulls.
 WINDOWS = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))})
-KINDS = ("flat", "model", "painting")   # a flat texture; a 3D model with its textures; a painting's picture
-SETS = {"flat": "items", "model": "items", "painting": "paintings"}     # the set each kind belongs to
+# a flat texture; a 3D model with its textures; a painting's picture; an armour set; an elytra
+KINDS = ("flat", "model", "painting", "armour", "elytra")
+# the set each kind belongs to
+SETS = {"flat": "items", "model": "items", "painting": "paintings", "armour": "equipment", "elytra": "equipment"}
+WORN = ("armour", "elytra")
+PIECES = ("helmet", "chestplate", "leggings", "boots")          # of an armour set, in their order
+# a worn sheet's role -> the game's name for the layer: one sheet for three pieces, one for the leggings
+LAYERS = {"body": "humanoid", "legs": "humanoid_leggings", "wings": "wings"}
+SHEETS = frozenset({(64, 32), (128, 64)})       # pixels of a worn sheet
+MAX_SET_NAME = 13               # <name>_chestplate is a name like any other: 24 characters
+MAX_FILES = 6                   # of one upload: an armour set's two sheets and four icons
 BLOCKS = (1, 4)                 # a painting hangs 1 to 4 blocks wide and high (Luca, 2026-12-19); the game takes 16
 GAME_BLOCKS = 16                # … which is how far this file looks for a painting's name under another size
 MAX_TEXTURES = pack_model.MAX_TEXTURES
@@ -95,7 +112,8 @@ MAX_MODEL = pack_model.MAX_BYTES    # one model, as the site stores it: 128 KiB
 MAX_PAINTING = 192 * 1024       # one painting's picture, as the site stores it: up to 256 by 256 pixels — and
                                 # no larger than any other upload, so that a run carries it as it carries those
 MAX_UPLOAD = 192 * 1024         # the files of one upload together: a model and its textures
-MAX_LIST_CHARS = 200_000        # the wanted set as text: 300 models of four textures each are 194,430
+MAX_LIST_CHARS = 200_000        # the wanted set as text: 300 models of four textures each are 194,430. (300 armour
+                                # sets of six files would be more: the website takes no upload beyond this.)
 MAX_CHANGES = 20                # uploads one run adds or replaces; the rest comes with the next run
 MAX_REMOVALS = 5                # more than this AND more than half of what was made: a stop
 MAX_RUN_BYTES = 200_000         # bytes carried by one run; the rest comes with the next run. MAX_UPLOAD fits,
@@ -121,7 +139,7 @@ CODES = frozenset({
     "damaged",        # cut off, a wrong checksum, chunks out of order, data behind the end
     "header",         # an impossible header
     "interlaced",
-    "size",           # not square, or not 16, 32 or 64 pixels a side
+    "size",           # not square, or not 16, 32 or 64 pixels a side; a worn sheet not 64x32 or 128x64
     "palette",
     "transparency",
     "extra-chunk",    # a chunk a texture does not need (the site stores none)
@@ -200,8 +218,8 @@ def key_of(entry: dict) -> tuple[str, str, str]:
 
 def label(key) -> str:
     """An upload as a run's lines name it: an item is <folder>:<name>, and a painting says that it is one —
-    the two sets have their names apart."""
-    return f"{key[0]}:{key[2]}" + (" (painting)" if key[1] == "paintings" else "")
+    each set has its names apart."""
+    return f"{key[0]}:{key[2]}" + {"paintings": " (painting)", "equipment": " (worn)"}.get(key[1], "")
 
 
 def judge_names(folder, set_name, name, kind=None) -> None:
@@ -215,6 +233,8 @@ def judge_names(folder, set_name, name, kind=None) -> None:
     if not isinstance(set_name, str) or (kind is not None and (not isinstance(kind, str) or kind not in KINDS)) \
             or set_name != (SETS[kind] if kind is not None else set_name) or set_name not in SETS.values():
         raise Stop(f"a set or kind this pipeline does not know: {str(set_name)[:20]!r}, {str(kind)[:20]!r}")
+    if kind == "armour" and len(name) > MAX_SET_NAME:
+        raise Stop(f"an armour set's name longer than {MAX_SET_NAME} characters: {name!r}")
 
 
 def blocks_of(entry, what: str):
@@ -225,13 +245,38 @@ def blocks_of(entry, what: str):
             whole_number(entry["height"], BLOCKS[0], BLOCKS[1], f"the height of {what}"))
 
 
+def pieces_of(entry, what: str):
+    """An armour set's pieces, judged: some of PIECES, each once, in their order. None for any other kind."""
+    if entry["kind"] != "armour":
+        return None
+    pieces = entry["pieces"]
+    if not isinstance(pieces, list) or not pieces or pieces != [p for p in PIECES if p in pieces]:
+        raise Stop(f"{what} does not name its pieces")
+    return tuple(pieces)
+
+
 def keys_of(kind, *others) -> set:
-    """The keys an upload's entry has, by its kind: a painting names its two numbers."""
-    return {"folder", "set", "name", "kind", *others} | ({"width", "height"} if kind == "painting" else set())
+    """The keys an upload's entry has, by its kind: a painting names its two numbers, an armour set its pieces."""
+    return {"folder", "set", "name", "kind", *others} | (
+        {"width", "height"} if kind == "painting" else {"pieces"} if kind == "armour" else set())
 
 
 def sized(entry: dict) -> dict:
-    return {"width": entry["width"], "height": entry["height"]} if entry["kind"] == "painting" else {}
+    """What an entry says beside its names and files."""
+    return {"width": entry["width"], "height": entry["height"]} if entry["kind"] == "painting" else \
+        {"pieces": list(entry["pieces"])} if entry["kind"] == "armour" else {}
+
+
+def ids_of(kind: str, name: str, pieces) -> dict[str, str]:
+    """What a worn upload is called in the game: piece -> name. An elytra is one thing, piece ""."""
+    return {p: f"{name}_{p}" for p in pieces} if kind == "armour" else {"": name}
+
+
+def worn_roles(kind: str, pieces) -> tuple[list[str], list[str]]:
+    """(the sheets such an upload must have, the icons it may have), in their order."""
+    if kind == "elytra":
+        return ["wings"], ["icon"]
+    return (["body"] if set(pieces) - {"leggings"} else []) + (["legs"] if "leggings" in pieces else []), [f"icon-{p}" for p in pieces]
 
 
 def roles_of(kind: str, textures: int = 1) -> list[str]:
@@ -244,10 +289,15 @@ def roles_of(kind: str, textures: int = 1) -> list[str]:
     return (["model"] if kind == "model" else []) + ["texture"] + [f"texture-{i}" for i in range(2, textures + 1)]
 
 
-def textures_of(kind, roles) -> int:
+def textures_of(kind, roles, pieces=None) -> int:
     """How many textures an upload with these roles has — or Stop, unless they are exactly
     the files of its kind, in their order. A model without its model file, a file twice,
-    a texture-3 without a texture-2: each a Stop."""
+    a texture-3 without a texture-2, a sheet no piece wants: each a Stop."""
+    if isinstance(kind, str) and kind in WORN:
+        sheets, icons = worn_roles(kind, pieces)
+        if not isinstance(roles, list) or roles != sheets + [r for r in icons if r in roles]:
+            raise Stop(f"not the files of one upload of the kind {kind!r}")
+        return len(roles)
     count = sum(1 for r in roles if isinstance(r, str) and r.startswith("texture")) if isinstance(roles, list) else 0
     if not isinstance(kind, str) or kind not in KINDS or not 1 <= count <= MAX_TEXTURES or roles != roles_of(kind, count):
         raise Stop(f"not the files of one upload of the kind {str(kind)[:20]!r}")
@@ -282,8 +332,44 @@ def other_places(folder: str, name: str) -> list[str]:
         painting_path(folder, name, w, h) for w in range(1, GAME_BLOCKS + 1) for h in range(1, GAME_BLOCKS + 1)]
 
 
+def worn_paths(folder: str, name: str, kind: str, pieces, roles) -> dict[str, str]:
+    """The paths of an armour set or an elytra: each sheet and icon by its role, each piece's
+    equipment definition as "worn-<piece>", an icon's item definition and model as
+    "item-<piece>" and "model-<piece>"."""
+    judge_names(folder, SETS.get(kind), name, kind)
+    textures_of(kind, roles, pieces)
+    paths = {}
+    for role in roles:
+        if role in LAYERS:
+            paths[role] = f"assets/{folder}/textures/entity/equipment/{LAYERS[role]}/u/{name}.png"
+    for piece, ident in ids_of(kind, name, pieces).items():
+        paths[f"worn-{piece}"] = f"assets/{folder}/equipment/{ident}.json"
+        icon = f"icon-{piece}" if piece else "icon"
+        if icon in roles:
+            paths[icon] = f"assets/{folder}/textures/item/u/{ident}.png"
+            paths[f"item-{piece}"] = f"assets/{folder}/items/{ident}.json"
+            paths[f"model-{piece}"] = f"assets/{folder}/models/item/u/{ident}.json"
+    return paths
+
+
+def paths_for(entry: dict, roles: list[str]) -> dict[str, str]:
+    """The paths of a judged entry — of the list, the plan or this repository's own list — of any kind."""
+    what, kind = label(key_of(entry)), entry["kind"]
+    pieces = pieces_of(entry, what)
+    if kind in WORN:
+        return worn_paths(entry["folder"], entry["name"], kind, pieces, roles)
+    return paths_of(entry["folder"], entry["name"], kind, textures_of(kind, roles), blocks_of(entry, what))
+
+
+def same(made: dict, wanted: dict) -> bool:
+    """Is what this pipeline made exactly what the list names? The bytes, role by role — and
+    what the entry says beside them: the same picture can hang over other blocks, the same
+    sheet can be another choice of pieces."""
+    return made["kind"] == wanted["kind"] and made["source"] == source_of(wanted) and sized(made) == sized(wanted)
+
+
 def paths_of(folder: str, name: str, kind: str = "flat", textures: int = 1, blocks=None) -> dict[str, str]:
-    """The paths of one upload — built here, from names that were judged: its item
+    """The paths of one item or painting — built here, from names that were judged: its item
     definition, its model, and a texture for each texture role. A painting is one path
     and nothing else: its picture, under its size — which is where the server's job reads
     the size from."""
@@ -308,6 +394,13 @@ def model_json(folder: str, name: str) -> bytes:
 def item_json(folder: str, name: str) -> bytes:
     return (json.dumps({"model": {"type": "minecraft:model", "model": f"{folder}:item/u/{name}"}},
                        indent=2) + "\n").encode()
+
+
+def worn_json(folder: str, name: str, kind: str, piece: str) -> bytes:
+    """A piece's equipment definition: the one sheet it is drawn from. The game draws of it
+    what belongs to the slot the piece is worn in."""
+    layer = LAYERS["wings" if kind == "elytra" else "legs" if piece == "leggings" else "body"]
+    return (json.dumps({"layers": {layer: [{"texture": f"{folder}:u/{name}"}]}}, indent=2) + "\n").encode()
 
 
 def exact_keys(value, keys: set, what: str) -> dict:
@@ -342,10 +435,12 @@ def parse_wanted(text: str) -> list[dict]:
     seen, out = set(), []
     for entry in uploads:
         kind = entry.get("kind") if isinstance(entry, dict) else None
-        if kind == "painting" and data["format"] != 3:
+        if kind == "painting" and data["format"] < 3:
             # what a release of the website from before paintings sends for one: its kind as the
             # database has it, without its two numbers, in a list of format 1 or 2
             raise Stop(f"a painting in a list of format {data['format']}")
+        if isinstance(kind, str) and kind in WORN and data["format"] < 4:
+            raise Stop(f"an armour set or an elytra in a list of format {data['format']}")
         exact_keys(entry, keys_of(kind, "files"), "an upload of the wanted set")
         judge_names(entry["folder"], entry["set"], entry["name"], entry["kind"])
         key = key_of(entry)
@@ -354,14 +449,15 @@ def parse_wanted(text: str) -> list[dict]:
             # the database has it, one texture, format 1
             raise Stop(f"{label(key)}: a 3D model in a list of format 1")
         blocks_of(entry, label(key))
+        pieces = pieces_of(entry, label(key))
         files = entry["files"]
-        if not isinstance(files, list) or not 1 <= len(files) <= 1 + MAX_TEXTURES:
+        if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
             raise Stop(f"{label(key)}: not the files of one upload")
         for f in files:
             exact_keys(f, {"role", "sha256", "size"}, f"a file of {label(key)}")
             if not isinstance(f["role"], str) or not isinstance(f["sha256"], str) or not SHA256_RE.fullmatch(f["sha256"]):
                 raise Stop(f"{label(key)}: a file without a role, or that is none by its sha256")
-        textures_of(entry["kind"], [f["role"] for f in files])
+        textures_of(entry["kind"], [f["role"] for f in files], pieces)
         total = sum(whole_number(f["size"], 1, limit_of(f["role"], entry["kind"]), f"the size of a file of {label(key)}")
                     for f in files)
         if total > upload_limit(entry["kind"]):
@@ -376,9 +472,10 @@ def parse_wanted(text: str) -> list[dict]:
 
 
 def format_of(kinds) -> int:
-    """The format a list is written in: 3 only while a painting is in it, 2 only while a
-    3D model is — so a list without either is what it was before there were any."""
-    return 3 if "painting" in kinds else 2 if "model" in kinds else 1
+    """The format a list is written in: 4 only while an armour set or an elytra is in it, 3
+    only while a painting is, 2 only while a 3D model is — so a list without any of them is
+    what it was before there were any."""
+    return 4 if set(WORN) & set(kinds) else 3 if "painting" in kinds else 2 if "model" in kinds else 1
 
 
 def wanted_text(wanted: list[dict]) -> str:
@@ -414,15 +511,22 @@ def load_pipeline(root: Path) -> dict:
         judge_names(m["folder"], m["set"], m["name"], m["kind"])
         if m["kind"] == "model" and data["format"] < 2:
             raise Stop(f"{PIPELINE}: {label(key_of(m))} is a 3D model in a list of format 1")
-        if m["kind"] == "painting" and data["format"] != 3:
+        if m["kind"] == "painting" and data["format"] < 3:
             raise Stop(f"{PIPELINE}: {label(key_of(m))} is a painting in a list of format {data['format']}")
+        if m["kind"] in WORN and data["format"] < 4:
+            raise Stop(f"{PIPELINE}: {label(key_of(m))} is in a list of format {data['format']}")
         source = m["source"]
         if not isinstance(source, dict):
             raise Stop(f"{PIPELINE}: {label(key_of(m))} has no source")
-        textures = sum(1 for role in source if role.startswith("texture"))
-        if not 1 <= textures <= MAX_TEXTURES or set(source) != set(roles_of(m["kind"], textures)):
+        if m["kind"] in WORN:
+            sheets, icons = worn_roles(m["kind"], pieces_of(m, f"{PIPELINE}: {label(key_of(m))}"))
+            roles = sheets + [r for r in icons if r in source]
+        else:
+            textures = sum(1 for role in source if role.startswith("texture"))
+            roles = roles_of(m["kind"], textures) if 1 <= textures <= MAX_TEXTURES else []
+        if not roles or set(source) != set(roles):
             raise Stop(f"{PIPELINE}: {label(key_of(m))} does not name exactly the files of its kind")
-        expect = paths_of(m["folder"], m["name"], m["kind"], textures, blocks_of(m, label(key_of(m))))
+        expect = paths_for(m, roles)
         paths = m["paths"]
         if not isinstance(paths, dict) or set(paths) != set(expect.values()):
             raise Stop(f"{PIPELINE}: {label(key_of(m))} does not name exactly its paths")
@@ -435,10 +539,12 @@ def load_pipeline(root: Path) -> dict:
     for r in data["refused"]:
         exact_keys(r, {"folder", "set", "name", "files", "code", "at"}, f"a refusal of {PIPELINE}")
         judge_names(r["folder"], r["set"], r["name"])
-        if r["set"] == "paintings" and data["format"] != 3:
+        if r["set"] == "equipment" and data["format"] < 4:
+            raise Stop(f"{PIPELINE}: the refusal of {label(key_of(r))} is in a list of format {data['format']}")
+        if r["set"] == "paintings" and data["format"] < 3:
             raise Stop(f"{PIPELINE}: the refusal of {label(key_of(r))} is a painting's in a list of format {data['format']}")
         if (r["code"] not in CODES or not isinstance(r["files"], list)
-                or not 1 <= len(r["files"]) <= (1 + MAX_TEXTURES if data["format"] >= 2 else 1)
+                or not 1 <= len(r["files"]) <= (MAX_FILES if r["set"] == "equipment" else 1 + MAX_TEXTURES if data["format"] >= 2 else 1)
                 or not all(isinstance(d, str) and SHA256_RE.fullmatch(d) for d in r["files"])
                 or not isinstance(r["at"], str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", r["at"])):
             raise Stop(f"{PIPELINE}: the refusal of {label(key_of(r))} is not of its form")
@@ -446,12 +552,14 @@ def load_pipeline(root: Path) -> dict:
 
 
 def pipeline_text(data: dict) -> str:
-    """This pipeline's list as it is written: format 3 only while it holds a painting or the
+    """This pipeline's list as it is written: format 4 only while it holds an armour set, an
+    elytra or the refusal of one, format 3 only while it holds a painting or the
     refusal of one, format 2 only while it holds a 3D model or the refusal of one — a list
     without any of them is what it was before there were any."""
     two = any(m["kind"] == "model" for m in data["made"]) or any(len(r["files"]) > 1 for r in data["refused"])
     three = any(m["kind"] == "painting" for m in data["made"]) or any(r["set"] == "paintings" for r in data["refused"])
-    data = {"format": 3 if three else 2 if two else 1,
+    four = any(m["kind"] in WORN for m in data["made"]) or any(r["set"] == "equipment" for r in data["refused"])
+    data = {"format": 4 if four else 3 if three else 2 if two else 1,
             "made": sorted(data["made"], key=key_of),
             "refused": sorted(data["refused"], key=lambda r: (key_of(r), r["files"]))}
     return json.dumps(data, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
@@ -486,7 +594,7 @@ def sizes_of(blocks=None) -> frozenset:
     return frozenset((blocks[0] * p, blocks[1] * p) for p in SIDES)
 
 
-def check_png(data: bytes, blocks=None) -> dict:
+def check_png(data: bytes, blocks=None, sheet: bool = False) -> dict:
     """Is this a texture? Its container walked — and, unlike on the website, its picture
     data unpacked: exactly as many bytes as the header says, a stream that ends where
     the data ends, every row's filter byte one of PNG's five. Refused with a code
@@ -516,7 +624,7 @@ def check_png(data: bytes, blocks=None) -> dict:
                 raise Refused("header")
             if interlace:
                 raise Refused("interlaced")
-            if (width, height) not in sizes_of(blocks):
+            if (width, height) not in (SHEETS if sheet else sizes_of(blocks)):
                 raise Refused("size", f"{width}x{height}")
             facts = {"side": width, "high": height, "depth": depth, "colour": colour}
             continue
@@ -585,15 +693,17 @@ def check_model(data: bytes, folder: str, name: str, textures: int) -> None:
 
 def check_upload(wanted_entry: dict, datas: list[bytes]) -> None:
     """Every file of one upload, read in full: a flat texture's PNG; a model, and each of
-    its textures; a painting's picture, against its size in blocks."""
+    its textures; a painting's picture, against its size in blocks; an armour set's sheets
+    and icons. Whether anything is drawn on a sheet where a piece is read from is not asked:
+    a piece that is not there shows nothing, and the website's page says so."""
     folder, name, kind = wanted_entry["folder"], wanted_entry["name"], wanted_entry["kind"]
     roles = [f["role"] for f in wanted_entry["files"]]
-    textures = textures_of(kind, roles)
+    textures = textures_of(kind, roles, pieces_of(wanted_entry, f"{folder}:{name}"))
     for role, data in zip(roles, datas):
         if role == "model":
             check_model(data, folder, name, textures)
         else:
-            check_png(data, blocks_of(wanted_entry, f"{folder}:{name}"))
+            check_png(data, blocks_of(wanted_entry, f"{folder}:{name}"), role in LAYERS)
 
 
 # ---- fetch: the job that holds the website's login -------------------------------------------
@@ -631,9 +741,9 @@ def fetch(root: Path, work: Path, env: dict) -> dict:
     except UnicodeDecodeError as e:
         raise Stop("the wanted set is not text") from e
     pipeline = load_pipeline(root)
-    made = {key_of(m): m["source"] for m in pipeline["made"]}
+    made = {key_of(m): m for m in pipeline["made"]}
     refused = {(key_of(r), tuple(r["files"])) for r in pipeline["refused"]}
-    need = [w for w in wanted if made.get(key_of(w)) != source_of(w) and (key_of(w), tuple(digests(w))) not in refused]
+    need = [w for w in wanted if not (key_of(w) in made and same(made[key_of(w)], w)) and (key_of(w), tuple(digests(w))) not in refused]
     # `chars`: what this job hands on is one JSON object, sha256 -> base64, in FILES_CHUNKS pieces
     files, carried, chars, taken, later = {}, 0, 2, 0, []
     for w in need:
@@ -706,10 +816,15 @@ def make_plan(root: Path, base_commit: str, wanted: list[dict], files: dict[str,
         return len(json.dumps(part, separators=(",", ":"), ensure_ascii=True)) + 1
 
     room = CHUNK * PLAN_CHUNKS - written(plan)
+    # Who has a path now, where that is not the upload itself: a removal of this plan frees its
+    # paths (removals are written first); an upload that is to change may free one with its own turn.
+    owner = {path: k for k, m in made.items() if k in wanted_by_key for path in m["paths"]}
+    freed = {path for k, m in made.items() if k not in wanted_by_key for path in m["paths"]}
+    claimed: set[str] = set()
     for w in wanted:
         key = key_of(w)
-        if key in made and made[key]["source"] == source_of(w):
-            continue                                            # in the pack as it is (another kind has other roles)
+        if key in made and same(made[key], w):
+            continue                                            # in the pack as it is
         if (key, tuple(digests(w))) in refused:
             continue                                            # judged before; a new version has other bytes
         datas = [files.get(f["sha256"]) for f in w["files"]]
@@ -728,10 +843,14 @@ def make_plan(root: Path, base_commit: str, wanted: list[dict], files: dict[str,
                 if hashlib.sha256(data).hexdigest() != f["sha256"]:
                     raise Stop(f"{label(key)}: the bytes are not the ones the list names")
             ours = made[key]["paths"] if key in made else {}
-            mine = paths_of(key[0], key[2], w["kind"], textures_of(w["kind"], [f["role"] for f in w["files"]]),
-                            blocks_of(w, label(key)))
+            mine = paths_for(w, [f["role"] for f in w["files"]])
+            holders = {owner[path] for path in mine.values() if path in owner} - {key}
+            if any(not same(made[h], wanted_by_key[h]) and (h, tuple(digests(wanted_by_key[h]))) not in refused for h in holders):
+                if left is not None:
+                    left.append(label(key))
+                continue                                        # its holder is to change: the run after that one
             for path in [*mine.values(), *(other_places(key[0], key[2]) if w["kind"] == "painting" else [])]:
-                if path not in ours and within(root, path).exists():
+                if path in claimed or (path not in ours and path not in freed and within(root, path).exists()):
                     raise Refused("name-taken", path)
             check_upload(w, datas)
         except Refused as e:
@@ -740,6 +859,7 @@ def make_plan(root: Path, base_commit: str, wanted: list[dict], files: dict[str,
             room -= written(refusal)
             continue
         add.append(entry)
+        claimed.update(mine.values())
         carried += size
         room -= written(entry)
     return plan
@@ -777,20 +897,24 @@ def judge_plan(plan, root: Path, head: str, wanted: list[dict], env: dict | None
     made = {key_of(m): m for m in pipeline["made"]}
     if too_many_removals(len(plan["remove"]), len(made), env or {}):
         raise Stop(f"the plan removes {len(plan['remove'])} of the {len(made)} uploads this pipeline made: this wants a look")
-    touched, total = set(), 0
+    going = {key_of(r) for r in plan["remove"] if isinstance(r, dict) and {"folder", "set", "name"} <= set(r)
+             and all(isinstance(r[k], str) for k in ("folder", "set", "name"))}       # judged below, each of them
+    freed = {path for k, m in made.items() if k in going and k not in listed for path in m["paths"]}
+    touched, claimed, total = set(), set(), 0
     for a in plan["add"]:
         exact_keys(a, keys_of(a.get("kind") if isinstance(a, dict) else None, "files"), "an addition of the plan")
         judge_names(a["folder"], a["set"], a["name"], a["kind"])
         key, files = key_of(a), a["files"]
-        blocks = blocks_of(a, f"the plan's {label(key)}")
-        if not isinstance(files, list) or not 1 <= len(files) <= 1 + MAX_TEXTURES:
+        blocks_of(a, f"the plan's {label(key)}")
+        pieces_of(a, f"the plan's {label(key)}")
+        if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
             raise Stop(f"the plan's {label(key)} is not of its form")
         for f in files:
             exact_keys(f, {"role", "sha256", "b64"}, f"a file of the plan's {label(key)}")
             if not isinstance(f["role"], str) or not isinstance(f["sha256"], str) or not SHA256_RE.fullmatch(f["sha256"]) \
                     or not isinstance(f["b64"], str):
                 raise Stop(f"the plan's {label(key)} is not of its form")
-        textures = textures_of(a["kind"], [f["role"] for f in files])
+        mine = paths_for(a, [f["role"] for f in files])
         size = 0
         for f in files:
             try:
@@ -812,10 +936,12 @@ def judge_plan(plan, root: Path, head: str, wanted: list[dict], env: dict | None
             # role by role; another kind has other roles — and a painting its two numbers
             raise Stop(f"the plan adds {label(key)}, which the list does not name with those bytes")
         ours = made[key]["paths"] if key in made else {}
-        mine = paths_of(a["folder"], a["name"], a["kind"], textures, blocks)
         for path in [*mine.values(), *(other_places(a["folder"], a["name"]) if a["kind"] == "painting" else [])]:
-            if within(root, path).exists() and path not in ours:
+            if within(root, path).exists() and path not in ours and path not in freed:
                 raise Stop(f"{path} is there and not this pipeline's: it is not overwritten")
+            if path in claimed:
+                raise Stop(f"the plan writes {path} twice")
+        claimed.update(mine.values())
         if key in touched:
             raise Stop(f"the plan names {label(key)} twice")
         touched.add(key)
@@ -876,13 +1002,19 @@ def apply_plan(root: Path, plan: dict, head: str, now: str, wanted: list[dict], 
     for a in plan["add"]:
         folder, name, kind, key = a["folder"], a["name"], a["kind"], key_of(a)
         by_role = {f["role"]: f["data"] for f in a["files"]}
-        paths = paths_of(folder, name, kind, textures_of(kind, [f["role"] for f in a["files"]]),
-                         blocks_of(a, f"the plan's {label(key)}"))
+        paths = paths_for(a, [f["role"] for f in a["files"]])
         # a flat texture's model is made here; a 3D model's is the uploaded one, as bytes; a
         # painting is its picture and nothing else — its definition is the server's job's
-        contents = {} if kind == "painting" else {
-            paths["item"]: item_json(folder, name),
-            paths["model"]: by_role["model"] if kind == "model" else model_json(folder, name)}
+        contents = {}
+        if kind in WORN:
+            for piece, ident in ids_of(kind, name, a.get("pieces")).items():
+                contents[paths[f"worn-{piece}"]] = worn_json(folder, name, kind, piece)
+                if f"item-{piece}" in paths:
+                    contents[paths[f"item-{piece}"]] = item_json(folder, ident)
+                    contents[paths[f"model-{piece}"]] = model_json(folder, ident)
+        elif kind != "painting":
+            contents = {paths["item"]: item_json(folder, name),
+                        paths["model"]: by_role["model"] if kind == "model" else model_json(folder, name)}
         for role, data in by_role.items():
             if role != "model":
                 contents[paths[role]] = data
