@@ -197,7 +197,7 @@ def too_many_removals(removals: int, made: int, env: dict) -> bool:
 
 
 def is_format(value) -> bool:
-    return type(value) is int and value in FORMATS         # 1 or 4, not True and not 1.0
+    return type(value) is int and value in FORMATS         # 1 to 4, not True and not 1.0
 
 
 def within(root: Path, rel: str) -> Path:
