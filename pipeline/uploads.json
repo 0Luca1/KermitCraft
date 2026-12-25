@@ -20,6 +20,40 @@
   },
   {
    "folder": "luca",
+   "kind": "elytra",
+   "name": "plane",
+   "paths": {
+    "assets/luca/equipment/plane.json": "49f94a63b34dca344b77bcf10eb5d9c9eaa9b5cdb136da09d1aaa3cb797d352f",
+    "assets/luca/items/plane.json": "31e516cb02133032e58ad499d52580ba4eb8280e3101072782f9babfba54e06d",
+    "assets/luca/models/item/u/plane.json": "0778201726c2b3d35a429387dd4da3036f0c559baf3785010b224fd6fb1f7e85",
+    "assets/luca/textures/entity/equipment/wings/u/plane.png": "1253b5b1d32b93992475a4ca6b42f44b81ba70d88682d11d3148808e8bb71771",
+    "assets/luca/textures/item/u/plane.png": "cb735407b30144aff6a58b58f575faf626a7f54dd7700c95c8498c5a15b449b7"
+   },
+   "set": "equipment",
+   "source": {
+    "icon": "cb735407b30144aff6a58b58f575faf626a7f54dd7700c95c8498c5a15b449b7",
+    "wings": "1253b5b1d32b93992475a4ca6b42f44b81ba70d88682d11d3148808e8bb71771"
+   }
+  },
+  {
+   "folder": "luca",
+   "kind": "elytra",
+   "name": "raven",
+   "paths": {
+    "assets/luca/equipment/raven.json": "08c8389dc28acc73c56b5754c1fd8cea0a903bea48249ae71e351b14e8bb5cb5",
+    "assets/luca/items/raven.json": "a2ba714a9470a16d4243fbdef4f6ac68c7bf46e2bf7ed6c7abbca6643c064104",
+    "assets/luca/models/item/u/raven.json": "c0f77bcb1f5c4128d613267e452d049aad8ef0aca4f1f115aec90b4f3ca4b7a2",
+    "assets/luca/textures/entity/equipment/wings/u/raven.png": "e394732b19dcfdd524a24eac9347b01bd645daff32d0e2ee3a2b048f35a2112e",
+    "assets/luca/textures/item/u/raven.png": "89ba96244a85574d93902649750632076b46e3fe1e4fc699408e12039f7cc817"
+   },
+   "set": "equipment",
+   "source": {
+    "icon": "89ba96244a85574d93902649750632076b46e3fe1e4fc699408e12039f7cc817",
+    "wings": "e394732b19dcfdd524a24eac9347b01bd645daff32d0e2ee3a2b048f35a2112e"
+   }
+  },
+  {
+   "folder": "luca",
    "kind": "model",
    "name": "longsword",
    "paths": {
