@@ -1,5 +1,5 @@
-ItemBound: ReBound - the elytra "dove", its wings and its icon
-==============================================================
+ItemBound: ReBound - the elytra "dove", "plane" and "raven" (wings and icons)
+=============================================================================
 
 Author:   betaklerik
 Project:  https://modrinth.com/resourcepack/itembound-rebound
@@ -11,9 +11,19 @@ Terms:    "As long as proper credit is given, the contents of this pack can be
           starting ItemBound:
           https://www.curseforge.com/minecraft/texture-packs/itembound-16x
 
-Files of this pack that come from it, both unchanged pictures:
+Files of this pack that come from it, all unchanged pictures:
 
   assets/luca/textures/entity/equipment/wings/u/dove.png
       from assets/ib/textures/entity/equipment/wings/dove.png
   assets/luca/textures/item/u/dove.png
       from assets/ib/textures/item/equipment/elytra/dove.png
+
+  assets/luca/textures/entity/equipment/wings/u/plane.png
+      from assets/ib/textures/entity/equipment/wings/plane.png
+  assets/luca/textures/item/u/plane.png
+      from assets/ib/textures/item/equipment/elytra/plane.png
+
+  assets/luca/textures/entity/equipment/wings/u/raven.png
+      from assets/ib/textures/entity/equipment/wings/raven.png
+  assets/luca/textures/item/u/raven.png
+      from assets/ib/textures/item/equipment/elytra/raven.png
