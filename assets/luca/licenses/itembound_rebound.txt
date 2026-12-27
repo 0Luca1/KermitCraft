@@ -1,5 +1,5 @@
-ItemBound: ReBound - the elytra "dove", "plane" and "raven" (wings and icons)
-=============================================================================
+ItemBound: ReBound - elytra and armour textures (worn and icons)
+================================================================
 
 Author:   betaklerik
 Project:  https://modrinth.com/resourcepack/itembound-rebound
@@ -12,6 +12,8 @@ Terms:    "As long as proper credit is given, the contents of this pack can be
           https://www.curseforge.com/minecraft/texture-packs/itembound-16x
 
 Files of this pack that come from it, all unchanged pictures:
+
+Elytra "dove", "plane" and "raven":
 
   assets/luca/textures/entity/equipment/wings/u/dove.png
       from assets/ib/textures/entity/equipment/wings/dove.png
@@ -27,3 +29,28 @@ Files of this pack that come from it, all unchanged pictures:
       from assets/ib/textures/entity/equipment/wings/raven.png
   assets/luca/textures/item/u/raven.png
       from assets/ib/textures/item/equipment/elytra/raven.png
+
+Armour "bhop" (boots), "halo" (helmet) and "invis" (all four pieces):
+
+  assets/luca/textures/entity/equipment/humanoid/u/bhop.png
+      from assets/ib/textures/entity/equipment/humanoid/boots/bunny.png
+  assets/luca/textures/item/u/bhop_boots.png
+      from assets/ib/textures/item/equipment/boots/bunny.png
+
+  assets/luca/textures/entity/equipment/humanoid/u/halo.png
+      from assets/ib/textures/entity/equipment/humanoid/helmet/halo.png
+  assets/luca/textures/item/u/halo_helmet.png
+      from assets/ib/textures/item/equipment/helmet/halo.png
+
+  assets/luca/textures/entity/equipment/humanoid/u/invis.png
+  assets/luca/textures/entity/equipment/humanoid_leggings/u/invis.png
+      both from
+      assets/ib/textures/entity/equipment/humanoid/_sources/transparent.png
+  assets/luca/textures/item/u/invis_helmet.png
+      from assets/ib/textures/item/equipment/set/invisible_helmet.png
+  assets/luca/textures/item/u/invis_chestplate.png
+      from assets/ib/textures/item/equipment/set/invisible_chestplate.png
+  assets/luca/textures/item/u/invis_leggings.png
+      from assets/ib/textures/item/equipment/set/invisible_leggings.png
+  assets/luca/textures/item/u/invis_boots.png
+      from assets/ib/textures/item/equipment/set/invisible_boots.png
