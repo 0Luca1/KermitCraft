@@ -40,6 +40,23 @@
   },
   {
    "folder": "luca",
+   "kind": "elytra",
+   "name": "dove_hd",
+   "paths": {
+    "assets/luca/equipment/dove_hd.json": "c68eb01beaa1cdd8f9888f6f3c9b13b2a0f14747c4fd6e37dfda763b71c3cf39",
+    "assets/luca/items/dove_hd.json": "ed85fc79b4b61d410114a9ea84b81bc2c8c45dcc81184ba16b997dbb3ff845ba",
+    "assets/luca/models/item/u/dove_hd.json": "02158360b438eb389c9dfff599997d437d05f67e180ba83940469d2f5299053a",
+    "assets/luca/textures/entity/equipment/wings/u/dove_hd.png": "488e7874e7240927b322017e22fde3998c923c7fa553482a94746f3ed8680369",
+    "assets/luca/textures/item/u/dove_hd.png": "502aaf0b8f979849d91dea54d2e20ce677d310a3899fe58e0408b402c0826bf1"
+   },
+   "set": "equipment",
+   "source": {
+    "icon": "502aaf0b8f979849d91dea54d2e20ce677d310a3899fe58e0408b402c0826bf1",
+    "wings": "488e7874e7240927b322017e22fde3998c923c7fa553482a94746f3ed8680369"
+   }
+  },
+  {
+   "folder": "luca",
    "kind": "armour",
    "name": "halo",
    "paths": {
