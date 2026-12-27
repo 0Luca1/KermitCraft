@@ -11,7 +11,7 @@ Terms:    "As long as proper credit is given, the contents of this pack can be
           starting ItemBound:
           https://www.curseforge.com/minecraft/texture-packs/itembound-16x
 
-Files of this pack that come from it, all unchanged pictures:
+Files of this pack that come from it, unchanged pictures unless noted:
 
 Elytra "dove", "plane" and "raven":
 
@@ -29,6 +29,16 @@ Elytra "dove", "plane" and "raven":
       from assets/ib/textures/entity/equipment/wings/raven.png
   assets/luca/textures/item/u/raven.png
       from assets/ib/textures/item/equipment/elytra/raven.png
+
+Elytra "dove_hd", a redrawn "dove":
+
+  assets/luca/textures/entity/equipment/wings/u/dove_hd.png
+      from assets/ib/textures/entity/equipment/wings/dove.png; changed:
+      redrawn for this pack at 256x128 instead of 64x32 pixels, with new
+      feathers, after the original's outline and colours.
+  assets/luca/textures/item/u/dove_hd.png
+      from assets/ib/textures/item/equipment/elytra/dove.png; changed: redrawn
+      in the same way at 64x64 instead of 16x16 pixels.
 
 Armour "bhop" (boots), "halo" (helmet) and "invis" (all four pieces):
 
