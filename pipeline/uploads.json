@@ -3,6 +3,26 @@
  "made": [
   {
    "folder": "luca",
+   "kind": "armour",
+   "name": "bhop",
+   "paths": {
+    "assets/luca/equipment/bhop_boots.json": "423a513441c4f2870e660c4aa4994a2e4d96f2d3ad2c1ff8d10bc351a8171f8d",
+    "assets/luca/items/bhop_boots.json": "5a4f79ba087e1c54fde753db585d78d4c1f348b20f8674d1a4b44dc63635c4e4",
+    "assets/luca/models/item/u/bhop_boots.json": "713487ae2273371fb6a9c34f85186fc98d297288a9308f0cbcad5b0eb31e69e1",
+    "assets/luca/textures/entity/equipment/humanoid/u/bhop.png": "e12e7ff269f13be7cc875b9e7f7426e09b9daee966e818fc8e278e8555776f29",
+    "assets/luca/textures/item/u/bhop_boots.png": "8a1f7b1f4650ecbf58606c7d881c699714aff367fbdc0c90c05a71051460a56f"
+   },
+   "pieces": [
+    "boots"
+   ],
+   "set": "equipment",
+   "source": {
+    "body": "e12e7ff269f13be7cc875b9e7f7426e09b9daee966e818fc8e278e8555776f29",
+    "icon-boots": "8a1f7b1f4650ecbf58606c7d881c699714aff367fbdc0c90c05a71051460a56f"
+   }
+  },
+  {
+   "folder": "luca",
    "kind": "elytra",
    "name": "dove",
    "paths": {
@@ -16,6 +36,66 @@
    "source": {
     "icon": "121c5ebd8e0d808c3d4be8c0076b7aee6a7e307b19bcc2207f7289e48629fc37",
     "wings": "082034374a7a33f8555dae22fc9c0989d4f6a8ab211c26d75f1f3f4df820287a"
+   }
+  },
+  {
+   "folder": "luca",
+   "kind": "armour",
+   "name": "halo",
+   "paths": {
+    "assets/luca/equipment/halo_helmet.json": "c1ee904d493071c8614c6cac7ae4da8cb0553e3d4adb636bdf5d94ed99e92567",
+    "assets/luca/items/halo_helmet.json": "c754e478573734cbf5fcf9a1bebd8b310a90e51d4fa920bc40e39c65a4f433e3",
+    "assets/luca/models/item/u/halo_helmet.json": "1a01d7d6cd61f100c3543f68fbd99756915e618279c2e8f645756536e556e748",
+    "assets/luca/textures/entity/equipment/humanoid/u/halo.png": "6d6aa6881a4ae88aaa0fbefd2b3a070c812594b3c0c1d0911b6a2c4c998769fb",
+    "assets/luca/textures/item/u/halo_helmet.png": "861edf50a751f2369d8462005eab4c976fb6644d98ae45d1071cf9df996b591f"
+   },
+   "pieces": [
+    "helmet"
+   ],
+   "set": "equipment",
+   "source": {
+    "body": "6d6aa6881a4ae88aaa0fbefd2b3a070c812594b3c0c1d0911b6a2c4c998769fb",
+    "icon-helmet": "861edf50a751f2369d8462005eab4c976fb6644d98ae45d1071cf9df996b591f"
+   }
+  },
+  {
+   "folder": "luca",
+   "kind": "armour",
+   "name": "invis",
+   "paths": {
+    "assets/luca/equipment/invis_boots.json": "fd7f56a09d7980dbe0afaf071ffa43a5cae4d230c3a4d49574f8b3d5f286d742",
+    "assets/luca/equipment/invis_chestplate.json": "fd7f56a09d7980dbe0afaf071ffa43a5cae4d230c3a4d49574f8b3d5f286d742",
+    "assets/luca/equipment/invis_helmet.json": "fd7f56a09d7980dbe0afaf071ffa43a5cae4d230c3a4d49574f8b3d5f286d742",
+    "assets/luca/equipment/invis_leggings.json": "ff8a0a33bb1881bc5891b80970caec0474f9e89f7413d00ef4b1a184f3e5172f",
+    "assets/luca/items/invis_boots.json": "9e61b72ab61dfd57e2f74048d71e50a3cf8d7f3b7b21a500473ebe98f2c817db",
+    "assets/luca/items/invis_chestplate.json": "af9f1c1f687391f2597fabc65c35dcc0b1a1ee10514cfa57492a4165fe508063",
+    "assets/luca/items/invis_helmet.json": "2e8926c63cc4bc7354261d27ff23323d0b05e1874e7ac814f40d1b6e06c56de3",
+    "assets/luca/items/invis_leggings.json": "33ef95802f914d691faa1f3620848ba7eb20d1195847af9ea616ed50ae2a218c",
+    "assets/luca/models/item/u/invis_boots.json": "528e71664094f7f724933aa8812f15e555253b47c1ae9339df1f0ad46fcb12b7",
+    "assets/luca/models/item/u/invis_chestplate.json": "0ed43a4418af83ae78348701ae17172815f89e1b788740d0e8732790b64a21da",
+    "assets/luca/models/item/u/invis_helmet.json": "d8d836a83d4156bc63927c91139bff3624f07b04775b9fe9067044325a86d324",
+    "assets/luca/models/item/u/invis_leggings.json": "0180484c01f14ef921d2d7df1895b85bc7620057bbc1379f684591800eb793eb",
+    "assets/luca/textures/entity/equipment/humanoid/u/invis.png": "5a10bf76527fa3cc9620f290885f8fae3dc6f3c89f04f386ac0b72887abf1184",
+    "assets/luca/textures/entity/equipment/humanoid_leggings/u/invis.png": "5a10bf76527fa3cc9620f290885f8fae3dc6f3c89f04f386ac0b72887abf1184",
+    "assets/luca/textures/item/u/invis_boots.png": "f078f2948e3d22634335d4fc0686ae8bec401ad5ad997d60f5d4d483afa7b4c3",
+    "assets/luca/textures/item/u/invis_chestplate.png": "5c23bf48e0ce80b012e2004e074eaeda816398b5e08f9503e7ffad803d6bdd64",
+    "assets/luca/textures/item/u/invis_helmet.png": "8101103bd9c8a18a818784a4a8c61fe0c4997a944200e700fbf50d7f53597890",
+    "assets/luca/textures/item/u/invis_leggings.png": "4ab9d8e5f0a59fb77ed371b8ea8c03f451b8669d94c56d78f152f317fd7dd466"
+   },
+   "pieces": [
+    "helmet",
+    "chestplate",
+    "leggings",
+    "boots"
+   ],
+   "set": "equipment",
+   "source": {
+    "body": "5a10bf76527fa3cc9620f290885f8fae3dc6f3c89f04f386ac0b72887abf1184",
+    "icon-boots": "f078f2948e3d22634335d4fc0686ae8bec401ad5ad997d60f5d4d483afa7b4c3",
+    "icon-chestplate": "5c23bf48e0ce80b012e2004e074eaeda816398b5e08f9503e7ffad803d6bdd64",
+    "icon-helmet": "8101103bd9c8a18a818784a4a8c61fe0c4997a944200e700fbf50d7f53597890",
+    "icon-leggings": "4ab9d8e5f0a59fb77ed371b8ea8c03f451b8669d94c56d78f152f317fd7dd466",
+    "legs": "5a10bf76527fa3cc9620f290885f8fae3dc6f3c89f04f386ac0b72887abf1184"
    }
   },
   {
