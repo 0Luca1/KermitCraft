@@ -99,7 +99,7 @@ WORN = ("armour", "elytra")
 PIECES = ("helmet", "chestplate", "leggings", "boots")          # of an armour set, in their order
 # a worn sheet's role -> the game's name for the layer: one sheet for three pieces, one for the leggings
 LAYERS = {"body": "humanoid", "legs": "humanoid_leggings", "wings": "wings"}
-SHEETS = frozenset({(64, 32), (128, 64)})       # pixels of a worn sheet
+SHEETS = frozenset({(64, 32), (128, 64), (256, 128)})       # pixels of a worn sheet
 MAX_SET_NAME = 13               # <name>_chestplate is a name like any other: 24 characters
 MAX_FILES = 6                   # of one upload: an armour set's two sheets and four icons
 BLOCKS = (1, 4)                 # a painting hangs 1 to 4 blocks wide and high (Luca, 2026-12-19); the game takes 16
@@ -139,7 +139,7 @@ CODES = frozenset({
     "damaged",        # cut off, a wrong checksum, chunks out of order, data behind the end
     "header",         # an impossible header
     "interlaced",
-    "size",           # not square, or not 16, 32 or 64 pixels a side; a worn sheet not 64x32 or 128x64
+    "size",           # not square, or not 16, 32 or 64 pixels a side; a worn sheet not 64x32, 128x64 or 256x128
     "palette",
     "transparency",
     "extra-chunk",    # a chunk a texture does not need (the site stores none)

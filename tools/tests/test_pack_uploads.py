@@ -949,8 +949,15 @@ class Worn(Repo):
         self.run_once([e], files)                                                          # the icon taken off again
         self.assertEqual(self.ours(), {self.SHEETS + "wings/u/wing.png", "assets/pond/equipment/wing.json"})
 
+    def test_a_sheet_of_each_size(self):
+        for size in ((64, 32), (128, 64), (256, 128)):
+            wings = sheet(size, 9)
+            e, files = eentry(wings=wings)
+            self.run_once([e], files)
+            self.assertEqual(self.tree()[self.SHEETS + "wings/u/wing.png"], wings)
+
     def test_a_sheet_that_is_none_is_refused(self):
-        for bad in (sheet((32, 32)), sheet((64, 64)), sheet((256, 128)), png(64)):
+        for bad in (sheet((32, 32)), sheet((64, 64)), sheet((128, 256)), sheet((256, 256)), sheet((512, 256)), png(64)):
             e, files = aentry(body=bad)
             self.assertEqual(self.run_once([e], files)[1]["lines"], ["x pond:ruby (worn) (size)"])
             self.assertEqual((self.ours(), self.pipeline()["format"]), (set(), 4))
